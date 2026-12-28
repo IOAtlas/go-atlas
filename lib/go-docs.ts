@@ -1,0 +1,206 @@
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
+import type {
+  GoDocEntry,
+  GoDocIndex,
+  GoDocMeta,
+  GoDocPages,
+  GoEntriesResponse,
+  GoPageResponse,
+} from "./go-docs-types";
+
+const DATA_DIR = path.join(process.cwd(), "data", "go");
+const DEFAULT_LIMIT = 80;
+const MAX_LIMIT = 200;
+
+const fileCache = new Map<string, { mtimeMs: number; value: Promise<unknown> }>();
+
+function isErrnoException(error: unknown): error is NodeJS.ErrnoException {
+  return error instanceof Error && "code" in error;
+}
+
+async function readJsonFile<T>(filename: string): Promise<T | null> {
+  const filePath = path.join(DATA_DIR, filename);
+  try {
+    const fileStat = await stat(filePath);
+    const cached = fileCache.get(filePath);
+    if (cached && cached.mtimeMs === fileStat.mtimeMs) {
+      return (await cached.value) as T;
+    }
+    const value = readFile(filePath, "utf8").then((content) => JSON.parse(content) as T);
+    fileCache.set(filePath, { mtimeMs: fileStat.mtimeMs, value });
+    return await value;
+  } catch (error) {
+    if (isErrnoException(error) && error.code === "ENOENT") {
+      fileCache.delete(filePath);
+      return null;
+    }
+    throw error;
+  }
+}
+
+export function getGoMeta(): Promise<GoDocMeta | null> {
+  return readJsonFile<GoDocMeta>("meta.json");
+}
+
+export function getGoIndex(): Promise<GoDocIndex | null> {
+  return readJsonFile<GoDocIndex>("index.json");
+}
+
+export function getGoPages(): Promise<GoDocPages | null> {
+  return readJsonFile<GoDocPages>("pages.json");
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+function scoreEntry(entry: GoDocEntry, query: string): number {
+  const name = entry.name.toLowerCase();
+  if (name === query) return 0;
+  if (name.startsWith(query)) return 1;
+  const lastSegment = name.split(".").at(-1) ?? name;
+  if (lastSegment.startsWith(query)) return 2;
+  if (name.includes(query)) return 3;
+  return 4;
+}
+
+function countPackages(entries: GoDocEntry[]): number {
+  const packages = new Set<string>();
+  for (const entry of entries) {
+    const [pagePath] = entry.path.split("#");
+    if (pagePath) packages.add(pagePath);
+  }
+  return packages.size;
+}
+
+export interface GoEntriesQuery {
+  q?: string;
+  type?: string;
+  page?: number;
+  limit?: number;
+}
+
+const EMPTY_META: GoEntriesResponse["meta"] = {
+  name: "Go",
+  release: "unavailable",
+  mtime: 0,
+};
+
+export async function queryGoEntries(query: GoEntriesQuery = {}): Promise<GoEntriesResponse> {
+  const [meta, index] = await Promise.all([getGoMeta(), getGoIndex()]);
+  const limit = clamp(
+    Number.isFinite(query.limit) ? Math.floor(query.limit ?? DEFAULT_LIMIT) : DEFAULT_LIMIT,
+    1,
+    MAX_LIMIT,
+  );
+
+  if (!meta || !index) {
+    return {
+      entries: [],
+      total: 0,
+      page: 1,
+      limit,
+      totalPages: 0,
+      types: [],
+      meta: EMPTY_META,
+      stats: { entries: 0, packages: 0, types: 0 },
+      available: false,
+    };
+  }
+
+  const normalizedQuery = (query.q ?? "").trim().toLowerCase();
+  const normalizedType = (query.type ?? "").trim();
+  const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+
+  let filtered = index.entries;
+  if (normalizedType && normalizedType !== "all") {
+    filtered = filtered.filter((entry) => entry.type === normalizedType);
+  }
+  if (tokens.length > 0) {
+    const scored = filtered
+      .filter((entry) => {
+        const haystack = `${entry.name} ${entry.path} ${entry.type}`.toLowerCase();
+        return tokens.every((token) => haystack.includes(token));
+      })
+      .map((entry, position) => ({
+        entry,
+        position,
+        score: scoreEntry(entry, normalizedQuery),
+      }));
+    scored.sort((a, b) => a.score - b.score || a.position - b.position);
+    filtered = scored.map((item) => item.entry);
+  }
+
+  const total = filtered.length;
+  const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+  const requestedPage = Number.isFinite(query.page) ? Math.max(1, Math.floor(query.page ?? 1)) : 1;
+  const page = total === 0 ? 1 : Math.min(requestedPage, totalPages);
+  const start = (page - 1) * limit;
+
+  return {
+    entries: filtered.slice(start, start + limit),
+    total,
+    page,
+    limit,
+    totalPages,
+    types: index.types,
+    meta: { name: meta.name, release: meta.release, mtime: meta.mtime },
+    stats: {
+      entries: index.entries.length,
+      packages: countPackages(index.entries),
+      types: index.types.length,
+    },
+    available: true,
+  };
+}
+
+function pagePathCandidates(rawPath: string): string[] {
+  let value = rawPath.trim().toLowerCase().replace(/^\/+/, "");
+  if (!value) return ["index"];
+
+  const candidates: string[] = [];
+  const push = (candidate: string): void => {
+    if (candidate && !candidates.includes(candidate)) candidates.push(candidate);
+  };
+
+  if (value === "." || value === "./") return ["index"];
+  if (value.endsWith("/")) value = `${value}index`;
+
+  if (value.endsWith(".html")) push(value.slice(0, -5));
+  else push(value);
+
+  if (!value.endsWith(".html") && !value.endsWith("/index")) {
+    push(`${value}/index`);
+  }
+
+  return candidates;
+}
+
+function decodeFragment(rawFragment: string | undefined): string | null {
+  if (!rawFragment) return null;
+  try {
+    return decodeURIComponent(rawFragment);
+  } catch {
+    return rawFragment;
+  }
+}
+
+export async function getGoPage(rawPath: string): Promise<GoPageResponse | null> {
+  const [pages, meta] = await Promise.all([getGoPages(), getGoMeta()]);
+  if (!pages) return null;
+
+  const [rawPagePath, rawFragment] = rawPath.split("#");
+  for (const candidate of pagePathCandidates(rawPagePath ?? "")) {
+    const html = pages[candidate];
+    if (!html) continue;
+    return {
+      pagePath: candidate,
+      fragment: decodeFragment(rawFragment),
+      html,
+      release: meta?.release ?? "unknown",
+    };
+  }
+
+  return null;
+}

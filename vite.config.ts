@@ -2,7 +2,15 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig({
   fmt: {
-    ignorePatterns: [".next/**", "out/**", "build/**", "next-env.d.ts", ".agents/**", ".claude/**"],
+    ignorePatterns: [
+      ".next/**",
+      "out/**",
+      "build/**",
+      "next-env.d.ts",
+      ".agents/**",
+      ".claude/**",
+      "data/go/**",
+    ],
   },
   lint: {
     plugins: ["oxc", "typescript", "unicorn", "nextjs"],
@@ -12,7 +20,15 @@ export default defineConfig({
     env: {
       builtin: true,
     },
-    ignorePatterns: [".next/**", "out/**", "build/**", "next-env.d.ts", ".agents/**", ".claude/**"],
+    ignorePatterns: [
+      ".next/**",
+      "out/**",
+      "build/**",
+      "next-env.d.ts",
+      ".agents/**",
+      ".claude/**",
+      "data/go/**",
+    ],
     rules: {
       "no-array-constructor": "error",
       "no-unused-expressions": "error",

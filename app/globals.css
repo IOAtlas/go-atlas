@@ -128,3 +128,225 @@
     @apply font-sans;
   }
 }
+
+.go-doc {
+  color: var(--foreground);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+.go-doc [id] {
+  scroll-margin-top: 1rem;
+}
+
+.go-doc h1 {
+  margin-bottom: 0.75rem;
+  font-size: 1.65rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.go-doc h2 {
+  margin-top: 1.85rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.go-doc h3 {
+  margin-top: 1.4rem;
+  margin-bottom: 0.5rem;
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.go-doc h3 span {
+  color: var(--foreground);
+}
+
+.go-doc h4 {
+  margin-top: 1.25rem;
+  margin-bottom: 0.45rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.go-doc p {
+  margin: 0.65rem 0;
+}
+
+.go-doc a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklch, var(--foreground) 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+.go-doc a:hover {
+  text-decoration-color: var(--foreground);
+}
+
+.go-doc code {
+  border-radius: 0.3rem;
+  background: var(--muted);
+  padding: 0.1rem 0.32rem;
+  font-family: var(--font-geist-mono);
+  font-size: 0.84em;
+}
+
+.go-doc pre {
+  margin: 0.75rem 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  overflow-x: auto;
+  font-family: var(--font-geist-mono);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  tab-size: 4;
+  white-space: pre;
+}
+
+.go-doc pre code {
+  background: transparent;
+  padding: 0;
+  font-size: inherit;
+}
+
+.go-doc ul,
+.go-doc ol {
+  margin: 0.65rem 0;
+  padding-left: 1.25rem;
+}
+
+.go-doc li {
+  margin: 0.2rem 0;
+}
+
+.go-doc li > p {
+  margin: 0.25rem 0;
+}
+
+.go-doc #short-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.9rem;
+  margin: 0 0 1.25rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  list-style: none;
+  font-size: 0.8125rem;
+}
+
+.go-doc #short-nav li {
+  margin: 0;
+}
+
+.go-doc #short-nav code {
+  background: transparent;
+  padding: 0;
+  font-size: 0.8125rem;
+}
+
+.go-doc #short-nav a {
+  text-decoration: none;
+  color: var(--muted-foreground);
+}
+
+.go-doc #short-nav a:hover {
+  color: var(--foreground);
+}
+
+.go-doc #manual-nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 0.1rem 1.25rem;
+  margin: 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in oklch, var(--muted) 55%, transparent);
+  list-style: none;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.go-doc #manual-nav li {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.go-doc #manual-nav a {
+  text-decoration: none;
+  color: var(--muted-foreground);
+}
+
+.go-doc #manual-nav a:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+
+.go-doc .pkg-dir {
+  margin: 0.75rem 0;
+  overflow-x: auto;
+}
+
+.go-doc table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.go-doc th,
+.go-doc td {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.go-doc th {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.go-doc .pkg-dir .pkg-name a {
+  font-family: var(--font-geist-mono);
+  font-size: 0.8125rem;
+}
+
+.go-doc .source {
+  margin-left: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+.go-doc ._attribution {
+  margin-top: 2.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.go-doc ._attribution-p {
+  margin: 0;
+}
+
+.go-doc ._attribution-link {
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}

@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Go Atlas
 
-## Getting Started
+基于 Next.js 16 + TypeScript + shadcn/ui 的 Go 标准库 API 文档查询站。
 
-First, run the development server:
+Go 文档采集流程参考 [DevDocs](https://github.com/freecodecamp/devdocs) 的 Go scraper，使用 TypeScript/Node 复刻其过滤与索引逻辑：
+
+1. 本地运行 `godoc` 提供原始 HTML 文档。
+2. `scripts/sync-go-api.ts` 递归抓取 `/pkg/` 页面，按 DevDocs 的 `go/clean_html`、`go/entries`、`go/attribution` 规则清洗 HTML 并建立符号索引。
+3. 生成 `data/go/index.json`、`data/go/pages.json`、`data/go/meta.json`。
+4. Next.js 通过 API 与页面展示可搜索、可按包分组筛选的 API 文档。
+
+## 开发
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
+# 或使用 Vite+：
+vpr dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+默认访问 http://localhost:3000 。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 重新生成 Go API 数据
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+数据生成依赖本机 `godoc`（与 DevDocs 的 Go scraper 做法一致）：
 
-## Learn More
+```bash
+# 终端 1：启动本地 godoc
+godoc -http=127.0.0.1:6060
 
-To learn more about Next.js, take a look at the following resources:
+# 终端 2：抓取并生成 data/go
+pnpm sync:go
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+可选参数：
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+pnpm sync:go --base-url http://localhost:6060/pkg/ --out data/go --concurrency 6
+```
 
-## Deploy on Vercel
+也支持环境变量：`GODOC_URL`、`GO_API_OUT`、`GO_API_RELEASE`、`GO_API_CONCURRENCY`。
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## API
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `GET /api/go/entries?q=&type=&page=&limit=`：搜索/分页查询 API 条目、包分组与统计信息。
+- `GET /api/go/page?path=net/http/index`：获取清洗后的 Go 文档页面 HTML（`path` 可带 `#fragment`）。
+
+## 目录结构
+
+- `scripts/sync-go-api.ts`：DevDocs Go 流程的 TypeScript 移植与爬虫。
+- `lib/go-docs.ts`：服务端文档数据读取与查询逻辑。
+- `components/go-explorer.tsx`：文档浏览主界面。
+- `app/api/go/*`：文档查询 Route Handlers。
+- `data/go/*`：生成的 Go 文档索引与页面数据。

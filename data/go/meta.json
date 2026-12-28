@@ -1,0 +1,12 @@
+{
+  "name": "Go",
+  "slug": "go",
+  "type": "go",
+  "release": "1.27.5",
+  "links": {
+    "home": "https://golang.org/",
+    "code": "https://go.googlesource.com/go"
+  },
+  "mtime": 1798462341,
+  "db_size": 5280023
+}
