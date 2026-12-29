@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   BlocksIcon,
   BookOpenIcon,
@@ -11,12 +12,18 @@ import {
 } from "lucide-react";
 import hljs from "highlight.js/lib/core";
 import go from "highlight.js/lib/languages/go";
+import { GitHubIcon } from "@/components/github-icon";
 import { GoMark } from "@/components/go-mark";
+import { Spinner } from "@/components/ui/spinner";
 import type { PatternCategory, PatternFile } from "@/lib/go-patterns";
 import snapshot from "@/data/patterns.json";
 import styles from "./pattern-workspace.module.css";
 
 hljs.registerLanguage("go", go);
+
+const PatternReadme = dynamic(() => import("./pattern-readme"), {
+  loading: () => <Spinner className="m-auto" />,
+});
 
 type Pattern = PatternCategory["patterns"][number];
 const sources: Record<string, { directory: string; files: PatternFile[] }> = snapshot.patterns;
@@ -221,28 +228,20 @@ function Editor({ pattern }: { pattern: Pattern }) {
                   {pattern.id} / {active.path.split("/").join(" / ")}
                 </span>
                 {source && (
-                  <span className={styles.attribution}>
-                    <a
-                      href={`${snapshot.repository}/blob/${snapshot.commit}/${source.directory}/${active.path}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      GitHub ↗
-                    </a>
-                    <a
-                      href="/licenses/golang-design-pattern.txt"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      MIT
-                    </a>
-                  </span>
+                  <a
+                    className={styles.sourceLink}
+                    href={`${snapshot.repository}/blob/${snapshot.commit}/${source.directory}/${active.path}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`View ${active.path} on GitHub`}
+                    title="View on GitHub"
+                  >
+                    <GitHubIcon />
+                  </a>
                 )}
               </div>
               {active.path.endsWith(".md") ? (
-                <pre className={styles.readme} key={active.path}>
-                  {active.code}
-                </pre>
+                <PatternReadme key={active.path} markdown={active.code} />
               ) : (
                 <pre className="pattern-code" key={active.path}>
                   <span aria-hidden="true" className={styles.lines}>
