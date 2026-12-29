@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { GoExplorer } from "@/components/go-explorer";
 import { GoExplorerSkeleton } from "@/components/go-explorer-skeleton";
-import { getGoIndex, getGoPage, groupLibraries, queryGoEntries } from "@/lib/go-docs";
+import { getGoIndex, getGoPage, getGoLibraries, queryGoEntries } from "@/lib/go-docs";
 import type { GoDocEntry, GoExplorerMode } from "@/lib/go-docs-types";
 
 const PAGE_SIZE = 20;
@@ -83,7 +83,7 @@ async function GoExplorerLoader({
   const featuredEntries = definedEntries(
     FEATURED_ENTRY_NAMES.map((name) => index?.entries.find((entry) => entry.name === name)),
   );
-  const libraries = groupLibraries(index?.entries ?? []);
+  const libraries = await getGoLibraries(index?.entries ?? []);
 
   return (
     <GoExplorer

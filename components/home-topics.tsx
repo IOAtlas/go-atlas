@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookOpenIcon, BlocksIcon, TerminalIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { patterns, recipes } from "@/lib/go-examples";
+import { patternCategories, recipes, type ExampleTopic } from "@/lib/go-examples";
 
 const reference = [
   { title: "Packages", summary: "Browse top-level Go packages", kind: "package" },
@@ -14,13 +14,17 @@ const reference = [
 
 const topics = [
   { title: "API Reference", icon: BookOpenIcon, items: reference, color: "var(--primary)" },
-  { title: "Design Patterns", icon: BlocksIcon, items: patterns, color: "var(--purple)" },
+  { title: "Design Patterns", icon: BlocksIcon, items: patternCategories, color: "var(--purple)" },
   { title: "Go in Practice", icon: TerminalIcon, items: recipes, color: "var(--orange)" },
 ];
 
-export function HomeTopics({ onOpenIndex }: { onOpenIndex: (kind: string) => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [example, setExample] = useState<(typeof patterns)[number] | null>(null);
+export function HomeTopics({
+  onOpenIndex,
+  onOpenExample,
+}: {
+  onOpenIndex: (kind: string) => void;
+  onOpenExample: (topic: ExampleTopic) => void;
+}) {
   return (
     <div className="frame home-body">
       {topics.map(({ title, icon: Icon, items, color }) => (
@@ -40,8 +44,7 @@ export function HomeTopics({ onOpenIndex }: { onOpenIndex: (kind: string) => voi
               className="topic-link"
               onClick={() => {
                 if ("kind" in item) return onOpenIndex(item.kind);
-                setExample(item);
-                dialog.current?.showModal();
+                onOpenExample(item);
               }}
             >
               <span>
@@ -53,31 +56,61 @@ export function HomeTopics({ onOpenIndex }: { onOpenIndex: (kind: string) => voi
           ))}
         </section>
       ))}
-      <dialog
-        ref={dialog}
-        aria-labelledby="example-title"
-        className="example-dialog"
-        closedby="any"
-        onClose={() => setExample(null)}
-      >
-        <article>
-          <header>
-            <h2 id="example-title">{example?.title}</h2>
-            <button
-              type="button"
-              aria-label="Close example"
-              className="header-icon-button"
-              onClick={() => dialog.current?.close()}
-            >
-              <XIcon className="size-5" />
-            </button>
-          </header>
-          <p>{example?.description}</p>
-          <pre>
-            <code>{example?.code}</code>
-          </pre>
-        </article>
-      </dialog>
     </div>
+  );
+}
+
+export function ExampleDialog({ topic, onClose }: { topic: ExampleTopic; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const examples = "examples" in topic ? topic.examples : [topic];
+  const [example, setExample] = useState(examples[0]);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="example-title"
+      className="example-dialog"
+      closedby="any"
+      onClose={onClose}
+    >
+      <article>
+        <header>
+          <h2 id="example-title">{topic.title}</h2>
+          <button
+            type="button"
+            aria-label="Close example"
+            className="header-icon-button"
+            onClick={() => dialog.current?.close()}
+          >
+            <XIcon className="size-5" />
+          </button>
+        </header>
+        {"examples" in topic && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {examples.length === 1 ? (
+              <h3 className="font-semibold text-primary">{example.title}</h3>
+            ) : (
+              examples.map((item) => (
+                <button
+                  type="button"
+                  key={item.title}
+                  className="rounded-lg border px-3 py-1.5 text-sm aria-pressed:border-primary aria-pressed:text-primary"
+                  aria-pressed={item === example}
+                  onClick={() => setExample(item)}
+                >
+                  {item.title}
+                </button>
+              ))
+            )}
+          </div>
+        )}
+        <p>{example.description}</p>
+        <pre>
+          <code>{example.code}</code>
+        </pre>
+      </article>
+    </dialog>
   );
 }

@@ -11,6 +11,7 @@ export interface GoDocEntry {
 
 export interface GoLibrary {
   name: string;
+  description?: string;
   packages: GoDocEntry[];
 }
 

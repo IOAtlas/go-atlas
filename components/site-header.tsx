@@ -1,7 +1,20 @@
 "use client";
 
 import { Menu } from "@base-ui/react/menu";
-import { ChevronDownIcon, MoonIcon, SearchIcon, SunIcon, TagIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { patternCategories, type ExampleTopic } from "@/lib/go-examples";
+import {
+  BoxIcon,
+  BlocksIcon,
+  WorkflowIcon,
+  NetworkIcon,
+  CodeIcon,
+  ChevronDownIcon,
+  MoonIcon,
+  SearchIcon,
+  SunIcon,
+  TagIcon,
+} from "lucide-react";
 import { GoKindIcon } from "@/components/go-kind-icon";
 import { GO_ENTRY_KINDS, GO_ENTRY_KIND_PLURALS } from "@/lib/go-docs-utils";
 import Link from "next/link";
@@ -15,8 +28,54 @@ interface SiteHeaderProps {
   librariesActive: boolean;
   activeKind?: string;
   onOpenIndex: (kind: string) => void;
+  onOpenExample: (topic: ExampleTopic) => void;
   onOpenSearch: () => void;
   onToggleTheme: () => void;
+}
+
+const patternIcons = {
+  creational: BoxIcon,
+  structural: BlocksIcon,
+  behavioral: WorkflowIcon,
+  concurrency: NetworkIcon,
+  idioms: CodeIcon,
+};
+
+function HeaderMenu({
+  title,
+  items,
+}: {
+  title: string;
+  items: { label: string; icon: ReactNode; active?: boolean; open: () => void }[];
+}) {
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger
+        className="flex items-center gap-1 py-2"
+        data-active={items.some((item) => item.active)}
+      >
+        {title}
+        <ChevronDownIcon className="size-4" aria-hidden="true" />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner align="start" sideOffset={7} className="z-50">
+          <Menu.Popup className="min-w-52 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg outline-none">
+            {items.map((item) => (
+              <Menu.Item
+                key={item.label}
+                aria-current={item.active ? "page" : undefined}
+                onClick={item.open}
+                className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm outline-none data-highlighted:bg-accent data-highlighted:text-primary aria-[current=page]:text-primary"
+              >
+                {item.icon}
+                {item.label}
+              </Menu.Item>
+            ))}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
 }
 
 export function SiteHeader({
@@ -27,6 +86,7 @@ export function SiteHeader({
   librariesActive,
   activeKind,
   onOpenIndex,
+  onOpenExample,
   onOpenSearch,
   onToggleTheme,
 }: SiteHeaderProps) {
@@ -50,32 +110,26 @@ export function SiteHeader({
           >
             Standard Library
           </Link>
-          <Menu.Root modal={false}>
-            <Menu.Trigger
-              className="flex items-center gap-1 py-2"
-              data-active={activeKind !== undefined}
-            >
-              API Reference
-              <ChevronDownIcon className="size-4" aria-hidden="true" />
-            </Menu.Trigger>
-            <Menu.Portal>
-              <Menu.Positioner align="start" sideOffset={7} className="z-50">
-                <Menu.Popup className="w-52 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg outline-none">
-                  {GO_ENTRY_KINDS.map((kind) => (
-                    <Menu.Item
-                      key={kind}
-                      aria-current={activeKind === kind ? "page" : undefined}
-                      onClick={() => onOpenIndex(kind)}
-                      className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm outline-none data-highlighted:bg-accent data-highlighted:text-primary aria-[current=page]:text-primary"
-                    >
-                      <GoKindIcon kind={kind} />
-                      {GO_ENTRY_KIND_PLURALS[kind]}
-                    </Menu.Item>
-                  ))}
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
+          <HeaderMenu
+            title="API Reference"
+            items={GO_ENTRY_KINDS.map((kind) => ({
+              label: GO_ENTRY_KIND_PLURALS[kind],
+              icon: <GoKindIcon kind={kind} />,
+              active: activeKind === kind,
+              open: () => onOpenIndex(kind),
+            }))}
+          />
+          <HeaderMenu
+            title="Design Patterns"
+            items={patternCategories.map((category) => {
+              const Icon = patternIcons[category.id];
+              return {
+                label: category.title,
+                icon: <Icon className="size-[18px]" aria-hidden="true" />,
+                open: () => onOpenExample(category),
+              };
+            })}
+          />
         </nav>
         <div className="header-actions">
           <button

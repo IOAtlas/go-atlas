@@ -12,6 +12,11 @@ import {
 import {
   BookOpenIcon,
   LibraryIcon,
+  FolderIcon,
+  PackageIcon,
+  ChevronDownIcon,
+  ArrowUpRightIcon,
+  ArrowLeftIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
@@ -19,6 +24,7 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
+import Link from "next/link";
 import type { Item } from "fumadocs-core/page-tree";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import { DocsBody, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
@@ -64,7 +70,8 @@ import type {
   GoLibrary,
   GoPageResponse,
 } from "@/lib/go-docs-types";
-import { HomeTopics } from "@/components/home-topics";
+import type { ExampleTopic } from "@/lib/go-examples";
+import { HomeTopics, ExampleDialog } from "@/components/home-topics";
 
 const PAGE_SIZE = 20;
 const THEME_STORAGE_KEY = "go-atlas-theme";
@@ -246,12 +253,14 @@ function HomeView({
   onOpenSearch,
   onOpenEntry,
   onOpenIndex,
+  onOpenExample,
 }: {
   data: GoEntriesResponse;
   featuredEntries: GoDocEntry[];
   onOpenSearch: () => void;
   onOpenEntry: (entry: GoDocEntry) => void;
   onOpenIndex: (kind: string) => void;
+  onOpenExample: (topic: ExampleTopic) => void;
 }) {
   const popular = featuredEntries.length > 0 ? featuredEntries : data.entries.slice(0, 6);
   return (
@@ -291,55 +300,125 @@ function HomeView({
         </div>
       </section>
 
-      <HomeTopics onOpenIndex={onOpenIndex} />
+      <HomeTopics onOpenExample={onOpenExample} onOpenIndex={onOpenIndex} />
     </>
+  );
+}
+
+function LibraryCard({
+  library,
+  search,
+  onOpenEntry,
+}: {
+  library: GoLibrary;
+  search: string;
+  onOpenEntry: (entry: GoDocEntry) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { name, packages } = library;
+  const root = packages.find((entry) => entry.name === name);
+  const matches = packages.filter((entry) => entry !== root && entry.name.includes(search));
+  const previewSize = 4;
+  const canExpand = !search && matches.length > previewSize + 1;
+  const shown = canExpand && !expanded ? matches.slice(0, previewSize) : matches;
+  const linkProps = (entry: GoDocEntry) => ({
+    href: `/?doc=${encodeURIComponent(entry.path)}`,
+    prefetch: false,
+    onNavigate(event: { preventDefault: () => void }) {
+      event.preventDefault();
+      onOpenEntry(entry);
+    },
+  });
+  return (
+    <article className="library-card">
+      <h2>
+        <Link
+          {...linkProps(root ?? packages[0])}
+          className="library-title"
+          aria-label={`Open ${name} library`}
+        >
+          <span className="library-symbol">
+            {packages.length > 1 || !root ? <FolderIcon /> : <PackageIcon />}
+          </span>
+          <span className="font-mono text-lg font-semibold">{name}</span>
+          {matches.length > 0 && (
+            <span className="library-count">
+              {matches.length} {root ? "subpackage" : "package"}
+              {matches.length > 1 && "s"}
+            </span>
+          )}
+          <ArrowUpRightIcon className="ml-auto size-4 text-muted-foreground" />
+        </Link>
+      </h2>
+      {library.description && <p>{library.description}</p>}
+      {shown.length > 0 && (
+        <div className="library-packages">
+          {shown.map((entry) => (
+            <Link key={entry.path} {...linkProps(entry)}>
+              <span>
+                <span className="text-muted-foreground">{name}/</span>
+                {entry.name.slice(name.length + 1)}
+              </span>
+              <ChevronRightIcon aria-hidden="true" />
+            </Link>
+          ))}
+          {canExpand && (
+            <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              {expanded ? "Show less" : `Show ${matches.length - previewSize} more`}
+              <ChevronDownIcon aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
 
 function LibrariesView({
   libraries,
   onOpenEntry,
+  filter,
+  onFilter,
 }: {
   libraries: GoLibrary[];
   onOpenEntry: (entry: GoDocEntry) => void;
+  filter: string;
+  onFilter: (filter: string) => void;
 }) {
-  const [filter, setFilter] = useState("");
-  const visible = libraries.filter((library) => library.name.includes(filter.trim().toLowerCase()));
+  const search = filter.trim().toLowerCase();
+  const visible = libraries.filter((library) =>
+    library.packages.some((entry) => entry.name.includes(search)),
+  );
   return (
     <section className="frame py-10">
-      <h1 className="flex items-center gap-3 text-3xl font-semibold">
-        <LibraryIcon className="text-primary" />
-        Libraries
-      </h1>
-      <p className="mt-2 text-muted-foreground">Choose a library to browse its packages.</p>
-      <label className="my-6 flex max-w-md items-center gap-3 rounded-xl border bg-card px-4 py-3 focus-within:border-primary">
-        <SearchIcon className="size-4 text-muted-foreground" />
-        <input
-          type="search"
-          className="min-w-0 flex-1 outline-none"
-          aria-label="Filter libraries"
-          placeholder="Filter libraries…"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        />
-      </label>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {visible.map(({ name, packages }) => (
-          <button
-            key={name}
-            type="button"
-            className="flex items-center gap-3 rounded-xl border bg-card p-4 text-left hover:border-primary"
-            onClick={() => onOpenEntry(packages[0])}
-          >
-            <span className="flex-1 font-mono font-semibold">{name}</span>
-            <span className="text-xs text-muted-foreground">
-              {packages.length} {packages.length === 1 ? "package" : "packages"}
-            </span>
-            <ChevronRightIcon className="size-4 text-primary" />
-          </button>
+      <div className="mb-7 flex flex-wrap items-center justify-between gap-5">
+        <h1 className="flex items-center gap-3 text-3xl font-semibold">
+          <LibraryIcon className="text-primary" />
+          Libraries
+        </h1>
+        <label className="flex w-full max-w-sm items-center gap-3 rounded-xl border bg-card px-4 py-3 focus-within:border-primary">
+          <SearchIcon className="size-4 text-muted-foreground" />
+          <input
+            type="search"
+            className="min-w-0 flex-1 outline-none"
+            aria-label="Filter libraries and packages"
+            placeholder="Filter libraries and packages…"
+            value={filter}
+            onChange={(event) => onFilter(event.target.value)}
+          />
+        </label>
+      </div>
+      <div className="library-grid">
+        {visible.map((library) => (
+          <LibraryCard
+            key={library.name}
+            library={library}
+            search={search}
+            onOpenEntry={onOpenEntry}
+          />
         ))}
       </div>
-      {!visible.length && <p className="empty">No matching libraries.</p>}
+      {!visible.length && <p className="empty">No matching libraries or packages.</p>}
     </section>
   );
 }
@@ -612,14 +691,6 @@ const sidebarComponents = {
   },
 };
 
-function DocsHomeLink({ className }: { className?: string }) {
-  return (
-    <a className={className} href="/">
-      Go Standard Library
-    </a>
-  );
-}
-
 function DocView({
   selection,
   pageData,
@@ -656,25 +727,16 @@ function DocView({
   const library = libraries.find((group) => group.name === currentPackage.split("/")[0]);
   const tree = useMemo(
     () => ({
-      name: library?.name ?? "Go Reference",
-      children: [
-        {
-          type: "page" as const,
-          name: "← All libraries",
-          url: "/?view=libraries",
-          navigate: onOpenLibraries,
-        },
-        { type: "separator" as const, name: library ? library.name + " · Packages" : "Packages" },
-        ...(library?.packages ?? []).map((entry) => ({
-          type: "page" as const,
-          name: entry.name,
-          url: `/?doc=${encodeURIComponent(entry.path)}`,
-          active: entry.name === currentPackage,
-          navigate: () => onOpenEntry(entry),
-        })),
-      ],
+      name: library?.name ?? currentPackage,
+      children: (library?.packages ?? []).map((entry) => ({
+        type: "page" as const,
+        name: entry.name,
+        url: `/?doc=${encodeURIComponent(entry.path)}`,
+        active: entry.name === currentPackage,
+        navigate: () => onOpenEntry(entry),
+      })),
     }),
-    [library, currentPackage, onOpenLibraries, onOpenEntry],
+    [library, currentPackage, onOpenEntry],
   );
 
   const headings = useMemo(
@@ -686,7 +748,23 @@ function DocView({
     <RootProvider theme={{ enabled: false }} search={{ enabled: false }}>
       <DocsLayout
         tree={tree}
-        slots={{ navTitle: DocsHomeLink }}
+        nav={{
+          title: ({ className }) => (
+            <Link
+              className={className}
+              href="/?view=libraries"
+              prefetch={false}
+              title="Back to libraries"
+              onNavigate={(event) => {
+                event.preventDefault();
+                onOpenLibraries();
+              }}
+            >
+              <ArrowLeftIcon className="size-4" aria-hidden="true" />
+              <span className="font-mono">{tree.name || "Libraries"}</span>
+            </Link>
+          ),
+        }}
         sidebar={{ components: sidebarComponents }}
         themeSwitch={{ enabled: false }}
         searchToggle={{ enabled: false }}
@@ -806,6 +884,7 @@ export function GoExplorer({
   const [docLoading, setDocLoading] = useState(false);
   const [docError, setDocError] = useState<string | null>(null);
   const [docReloadKey, setDocReloadKey] = useState(0);
+  const [exampleTopic, setExampleTopic] = useState<ExampleTopic | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getServerThemeSnapshot);
 
@@ -1012,6 +1091,7 @@ export function GoExplorer({
       url.searchParams.set("doc", selection.path);
     } else if (mode === "libraries") {
       url.searchParams.set("view", "libraries");
+      if (query.trim()) url.searchParams.set("q", query.trim());
     } else if (mode === "index") {
       url.searchParams.set("view", "index");
       if (query.trim()) url.searchParams.set("q", query.trim());
@@ -1193,6 +1273,7 @@ export function GoExplorer({
   return (
     <>
       <SiteHeader
+        onOpenExample={setExampleTopic}
         release={data.meta.release}
         theme={theme}
         onHome={() => openOverview("home")}
@@ -1207,6 +1288,7 @@ export function GoExplorer({
       <MainContainer className="site-main">
         {mode === "home" ? (
           <HomeView
+            onOpenExample={setExampleTopic}
             data={data}
             featuredEntries={featuredEntries}
             onOpenSearch={openSearch}
@@ -1214,7 +1296,12 @@ export function GoExplorer({
             onOpenIndex={(kind) => openIndex(kind, true)}
           />
         ) : mode === "libraries" ? (
-          <LibrariesView libraries={libraries} onOpenEntry={openEntry} />
+          <LibrariesView
+            filter={query}
+            onFilter={setQuery}
+            libraries={libraries}
+            onOpenEntry={openEntry}
+          />
         ) : mode === "index" ? (
           <IndexView
             data={data}
@@ -1249,6 +1336,7 @@ export function GoExplorer({
           />
         ) : (
           <HomeView
+            onOpenExample={setExampleTopic}
             data={data}
             featuredEntries={featuredEntries}
             onOpenSearch={openSearch}
@@ -1268,6 +1356,7 @@ export function GoExplorer({
         </a>
       </footer>
 
+      {exampleTopic && <ExampleDialog topic={exampleTopic} onClose={() => setExampleTopic(null)} />}
       {searchOpen ? (
         <SearchDialog
           popularEntries={searchPopularEntries}

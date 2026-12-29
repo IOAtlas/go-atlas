@@ -1,5 +1,28 @@
-export const patterns = [
+const patterns = [
   {
+    category: "creational",
+    title: "Builder",
+    summary: "Build a value in separate steps",
+    description:
+      "Use strings.Builder to assemble a route one part at a time. The caller gets the finished string without managing intermediate strings.",
+    code: `package main
+
+import (
+    "fmt"
+    "strings"
+)
+
+func main() {
+    var route strings.Builder
+    for _, part := range []string{"api", "v1", "users"} {
+        route.WriteByte('/')
+        route.WriteString(part)
+    }
+    fmt.Println(route.String())
+}`,
+  },
+  {
+    category: "behavioral",
     title: "Strategy",
     summary: "Swap algorithms with a function parameter",
     description:
@@ -22,6 +45,7 @@ func main() {
 }`,
   },
   {
+    category: "structural",
     title: "Adapter",
     summary: "Make a function satisfy an interface",
     description:
@@ -46,6 +70,7 @@ func main() {
 }`,
   },
   {
+    category: "structural",
     title: "Decorator",
     summary: "Wrap a handler with request logging",
     description:
@@ -73,6 +98,7 @@ func main() {
 }`,
   },
   {
+    category: "idioms",
     title: "Functional Options",
     summary: "Configure a client with optional settings",
     description:
@@ -136,6 +162,7 @@ func main() {
 }`,
   },
   {
+    category: "concurrency",
     title: "Worker Pool",
     summary: "Limit concurrent jobs with channels",
     description:
@@ -167,6 +194,7 @@ func main() {
 }`,
   },
   {
+    category: "concurrency",
     title: "Timeouts",
     summary: "Cancel slow work with context",
     description:
@@ -222,3 +250,27 @@ func main() {
 }`,
   },
 ];
+
+const examples = [...patterns, ...recipes];
+export const patternCategories = (
+  [
+    { id: "creational", title: "Creational Patterns", summary: "Build and configure objects" },
+    {
+      id: "structural",
+      title: "Structural Patterns",
+      summary: "Compose types and adapt interfaces",
+    },
+    { id: "behavioral", title: "Behavioral Patterns", summary: "Coordinate how objects interact" },
+    {
+      id: "concurrency",
+      title: "Concurrency Patterns",
+      summary: "Coordinate goroutines and channels",
+    },
+    { id: "idioms", title: "Go Idioms", summary: "Use Go conventions in everyday code" },
+  ] as const
+).map((category) => ({
+  ...category,
+  examples: examples.filter((example) => example.category === category.id),
+}));
+
+export type ExampleTopic = (typeof patternCategories)[number] | (typeof recipes)[number];

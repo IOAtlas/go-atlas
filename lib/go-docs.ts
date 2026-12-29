@@ -1,5 +1,8 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { decodeHTML } from "entities";
+import hljs from "highlight.js/lib/core";
+import go from "highlight.js/lib/languages/go";
 import type {
   GoDocEntry,
   GoDocIndex,
@@ -12,6 +15,18 @@ import type {
   GoEntryKind,
 } from "./go-docs-types";
 import { packagePathFromPage, entryKind, GO_ENTRY_KINDS } from "./go-docs-utils";
+
+hljs.registerLanguage("go", go);
+
+function highlightGoBlocks(html: string): string {
+  return html.replace(
+    /(<pre(?: class="code")? data-language="go">)([^<]*)<\/pre>/g,
+    (_, opening: string, source: string) => {
+      const { value } = hljs.highlight(decodeHTML(source), { language: "go" });
+      return `${opening}<code class="language-go">${value}</code></pre>`;
+    },
+  );
+}
 
 const DATA_DIR = path.join(process.cwd(), "data", "go");
 const DEFAULT_LIMIT = 80;
@@ -60,7 +75,19 @@ export async function getGoIndex(): Promise<GoDocIndex | null> {
   };
 }
 
-export function groupLibraries(entries: GoDocEntry[]): GoLibrary[] {
+function libraryDescription(html?: string): string | undefined {
+  const paragraph = html?.match(/<p>([\s\S]*?)<\/p>/i)?.[1];
+  if (!paragraph) return;
+  const text = paragraph
+    .replace(/<[^>]*>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!/^(?:Package \w+|The \w+ package)\b/i.test(text)) return;
+  return text.split(/(?<=\.)\s+/, 1)[0];
+}
+
+export async function getGoLibraries(entries: GoDocEntry[]): Promise<GoLibrary[]> {
+  const pages = await getGoPages();
   const groups = new Map<string, GoDocEntry[]>();
   for (const entry of entries) {
     if (entryKind(entry) !== "package") continue;
@@ -72,6 +99,7 @@ export function groupLibraries(entries: GoDocEntry[]): GoLibrary[] {
   }
   return Array.from(groups, ([name, packages]) => ({
     name,
+    description: libraryDescription(pages?.[`${name}/index`]),
     packages: packages.sort((left, right) => left.name.localeCompare(right.name)),
   })).sort((left, right) => left.name.localeCompare(right.name));
 }
@@ -251,7 +279,7 @@ export async function getGoPage(rawPath: string): Promise<GoPageResponse | null>
     return {
       pagePath: candidate,
       fragment: decodeFragment(rawFragment),
-      html,
+      html: highlightGoBlocks(html),
       release: meta?.release ?? "unknown",
     };
   }
