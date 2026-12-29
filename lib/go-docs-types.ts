@@ -1,11 +1,26 @@
+export type GoEntryKind = "package" | "type" | "func" | "method" | "constant" | "variable";
+
+export type GoExplorerMode = "home" | "libraries" | "index" | "doc";
+
 export interface GoDocEntry {
   name: string;
   path: string;
   type: string;
+  kind?: GoEntryKind;
+}
+
+export interface GoLibrary {
+  name: string;
+  packages: GoDocEntry[];
 }
 
 export interface GoDocType {
   name: string;
+  count: number;
+}
+
+export interface GoDocKind {
+  name: GoEntryKind;
   count: number;
 }
 
@@ -36,6 +51,7 @@ export interface GoEntriesResponse {
   limit: number;
   totalPages: number;
   types: GoDocType[];
+  kinds: GoDocKind[];
   meta: Pick<GoDocMeta, "name" | "release" | "mtime">;
   stats: {
     entries: number;

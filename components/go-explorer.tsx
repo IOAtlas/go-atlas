@@ -1,17 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 import {
   BookOpenIcon,
+  LibraryIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CircleAlertIcon,
-  Code2Icon,
   ExternalLinkIcon,
   RefreshCwIcon,
   SearchIcon,
   XIcon,
 } from "lucide-react";
+import type { Item } from "fumadocs-core/page-tree";
+import { DocsLayout } from "fumadocs-ui/layouts/docs";
+import { DocsBody, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
+import { useSidebar } from "fumadocs-ui/layouts/docs/slots/sidebar";
+import { RootProvider } from "fumadocs-ui/provider/next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,13 +35,6 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@/components/ui/input-group";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
   Select,
   SelectContent,
   SelectGroup,
@@ -38,19 +43,66 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { GoKindIcon } from "@/components/go-kind-icon";
 import { GoDocSkeleton, GoListSkeleton } from "@/components/go-explorer-skeleton";
-import { cn } from "@/lib/utils";
-import type { GoDocEntry, GoEntriesResponse, GoPageResponse } from "@/lib/go-docs-types";
+import { SearchDialog } from "@/components/search-dialog";
+import { SiteHeader } from "@/components/site-header";
+import {
+  entryKind,
+  entrySubtitle,
+  GO_ENTRY_KIND_LABELS,
+  GO_ENTRY_KIND_PLURALS,
+  packagePathFromPage,
+  packageTitleFromPath,
+  pkgGoDevUrlForEntry,
+  pkgGoDevUrlForSelection,
+} from "@/lib/go-docs-utils";
+import type {
+  GoDocEntry,
+  GoEntriesResponse,
+  GoExplorerMode,
+  GoLibrary,
+  GoPageResponse,
+} from "@/lib/go-docs-types";
+import { HomeTopics } from "@/components/home-topics";
 
-const PAGE_SIZE = 80;
+const PAGE_SIZE = 20;
+const THEME_STORAGE_KEY = "go-atlas-theme";
+const THEME_CHANGE_EVENT = "go-atlas-theme-change";
+
+function subscribeTheme(onStoreChange: () => void) {
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key !== THEME_STORAGE_KEY) return;
+    document.documentElement.classList.toggle("light", event.newValue === "light");
+    onStoreChange();
+  };
+  window.addEventListener(THEME_CHANGE_EVENT, onStoreChange);
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    window.removeEventListener(THEME_CHANGE_EVENT, onStoreChange);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+function getThemeSnapshot(): "dark" | "light" {
+  return document.documentElement.classList.contains("light") ? "light" : "dark";
+}
+
+function getServerThemeSnapshot(): "dark" | "light" {
+  return "dark";
+}
 
 interface GoExplorerProps {
   initial: GoEntriesResponse;
+  initialMode: GoExplorerMode;
   initialQuery: string;
   initialType: string;
+  initialKind: string;
   initialPage: number;
   initialSelection: DocSelection | null;
   initialPageData: GoPageResponse | null;
+  featuredEntries: GoDocEntry[];
+  libraries: GoLibrary[];
 }
 
 interface DocSelection {
@@ -58,6 +110,11 @@ interface DocSelection {
   pagePath: string;
   fragment: string | null;
   label: string | null;
+}
+
+interface TocItem {
+  id: string;
+  title: string;
 }
 
 function splitDocPath(path: string): { pagePath: string; fragment: string | null } {
@@ -80,14 +137,9 @@ function decodeFragment(fragment: string | null): string | null {
   }
 }
 
-function packagePath(pagePath: string): string {
-  const value = pagePath.replace(/\/index$/, "");
-  return value === "index" ? "" : value;
-}
-
 function packageTitle(selection: DocSelection): string {
   if (selection.label) return selection.label;
-  const name = packagePath(selection.pagePath) || "Go standard library";
+  const name = packageTitleFromPath(selection.pagePath);
   return selection.fragment ? `${name}.${selection.fragment}` : name;
 }
 
@@ -120,17 +172,631 @@ function resolveDocPagePath(currentPagePath: string, href: string): string {
   return resolved || "index";
 }
 
+function decodeEntities(value: string): string {
+  return value
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
+function extractToc(html: string): TocItem[] {
+  const collect = (tag: "h2" | "h3"): TocItem[] => {
+    const items: TocItem[] = [];
+    const pattern = new RegExp(
+      `<${tag}\\b[^>]*\\bid=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/${tag}>`,
+      "gi",
+    );
+    for (const match of html.matchAll(pattern)) {
+      const title = decodeEntities(match[2].replace(/<[^>]*>/g, " "))
+        .replace(/\s+/g, " ")
+        .trim();
+      if (title) items.push({ id: match[1], title });
+    }
+    return items;
+  };
+  const headings = collect("h2");
+  const sections = headings.filter((item) => item.id.startsWith("pkg-"));
+  const functions = headings.find((item) => item.title.startsWith("func "));
+  const types = headings.find((item) => item.title.startsWith("type "));
+  if (functions) sections.push({ id: functions.id, title: "Functions" });
+  if (types) sections.push({ id: types.id, title: "Types" });
+  if (sections.length >= 3) return sections;
+  if (headings.length > 0) return headings.slice(0, 12);
+  return collect("h3").slice(0, 12);
+}
+
+function stripLeadingHeading(html: string): string {
+  return html.replace(/^\s*<h1\b[^>]*>[\s\S]*?<\/h1>\s*/i, "");
+}
+
+function ApiRow({ entry, onOpen }: { entry: GoDocEntry; onOpen: (entry: GoDocEntry) => void }) {
+  const kind = entryKind(entry);
+  return (
+    <div className="api-row">
+      <button type="button" className="row-link" onClick={() => onOpen(entry)}>
+        <GoKindIcon kind={kind} className="category-icon" />
+        <span className="row-info">
+          <strong>{entry.name}</strong>
+          <span>{entrySubtitle(entry)}</span>
+        </span>
+      </button>
+      <span className="row-meta">
+        {GO_ENTRY_KIND_LABELS[kind]} · {entry.type}
+      </span>
+      <a
+        href={pkgGoDevUrlForEntry(entry)}
+        target="_blank"
+        rel="noreferrer"
+        className="row-action"
+        aria-label={`Open ${entry.name} on pkg.go.dev`}
+        title="Open on pkg.go.dev"
+      >
+        <ExternalLinkIcon className="size-4" />
+      </a>
+    </div>
+  );
+}
+
+function HomeView({
+  data,
+  featuredEntries,
+  onOpenSearch,
+  onOpenEntry,
+  onOpenIndex,
+}: {
+  data: GoEntriesResponse;
+  featuredEntries: GoDocEntry[];
+  onOpenSearch: () => void;
+  onOpenEntry: (entry: GoDocEntry) => void;
+  onOpenIndex: (kind: string) => void;
+}) {
+  const popular = featuredEntries.length > 0 ? featuredEntries : data.entries.slice(0, 6);
+  return (
+    <>
+      <section className="hero">
+        <div className="frame hero-inner">
+          <h1>
+            Go Standard Library <span>API Reference</span>
+          </h1>
+          <p>
+            Search packages, types, functions, and methods from Go{" "}
+            {data.meta.release !== "unavailable" ? data.meta.release : "standard library"} — fast,
+            focused, and always at hand.
+          </p>
+          <button
+            type="button"
+            className="hero-search"
+            onClick={onOpenSearch}
+            aria-label="Search Go APIs"
+          >
+            <SearchIcon className="size-[21px]" />
+            <span className="hero-search-placeholder">Search packages, types, functions…</span>
+            <kbd>⌘ K</kbd>
+          </button>
+          <div className="hot">
+            <span>Popular searches</span>
+            {popular.slice(0, 4).map((entry) => (
+              <button
+                key={`${entry.path}-${entry.name}`}
+                type="button"
+                onClick={() => onOpenEntry(entry)}
+              >
+                {entry.name.replace(/\(\)$/, "")}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <HomeTopics onOpenIndex={onOpenIndex} />
+    </>
+  );
+}
+
+function LibrariesView({
+  libraries,
+  onOpenEntry,
+}: {
+  libraries: GoLibrary[];
+  onOpenEntry: (entry: GoDocEntry) => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const visible = libraries.filter((library) => library.name.includes(filter.trim().toLowerCase()));
+  return (
+    <section className="frame py-10">
+      <h1 className="flex items-center gap-3 text-3xl font-semibold">
+        <LibraryIcon className="text-primary" />
+        Libraries
+      </h1>
+      <p className="mt-2 text-muted-foreground">Choose a library to browse its packages.</p>
+      <label className="my-6 flex max-w-md items-center gap-3 rounded-xl border bg-card px-4 py-3 focus-within:border-primary">
+        <SearchIcon className="size-4 text-muted-foreground" />
+        <input
+          type="search"
+          className="min-w-0 flex-1 outline-none"
+          aria-label="Filter libraries"
+          placeholder="Filter libraries…"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        />
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {visible.map(({ name, packages }) => (
+          <button
+            key={name}
+            type="button"
+            className="flex items-center gap-3 rounded-xl border bg-card p-4 text-left hover:border-primary"
+            onClick={() => onOpenEntry(packages[0])}
+          >
+            <span className="flex-1 font-mono font-semibold">{name}</span>
+            <span className="text-xs text-muted-foreground">
+              {packages.length} {packages.length === 1 ? "package" : "packages"}
+            </span>
+            <ChevronRightIcon className="size-4 text-primary" />
+          </button>
+        ))}
+      </div>
+      {!visible.length && <p className="empty">No matching libraries.</p>}
+    </section>
+  );
+}
+
+function IndexView({
+  data,
+  query,
+  typeFilter,
+  kindFilter,
+  loading,
+  error,
+  heroInputRef,
+  featuredEntries,
+  onQueryChange,
+  onTypeChange,
+  onKindChange,
+  onPageChange,
+  onRetry,
+  onReset,
+  onOpenEntry,
+}: {
+  data: GoEntriesResponse;
+  query: string;
+  typeFilter: string;
+  kindFilter: string;
+  loading: boolean;
+  error: string | null;
+  heroInputRef: RefObject<HTMLInputElement | null>;
+  featuredEntries: GoDocEntry[];
+  onQueryChange: (value: string) => void;
+  onTypeChange: (value: string) => void;
+  onKindChange: (value: string) => void;
+  onPageChange: (page: number) => void;
+  onRetry: () => void;
+  onReset: () => void;
+  onOpenEntry: (entry: GoDocEntry) => void;
+}) {
+  const typeItems = useMemo(
+    () => [
+      { value: "all", label: "All package groups" },
+      ...data.types.map((type) => ({
+        value: type.name,
+        label: `${type.name} (${type.count})`,
+      })),
+    ],
+    [data.types],
+  );
+  const kindItems = useMemo(
+    () => [
+      { value: "all", label: "All" },
+      ...data.kinds.map((kind) => ({
+        value: kind.name,
+        label: GO_ENTRY_KIND_PLURALS[kind.name],
+      })),
+    ],
+    [data.kinds],
+  );
+  const popular = featuredEntries.length > 0 ? featuredEntries : data.entries.slice(0, 4);
+  const category = data.kinds.find((item) => item.name === kindFilter);
+  const categoryLabel = category ? GO_ENTRY_KIND_PLURALS[category.name] : null;
+  const hasFilters = Boolean(query.trim()) || typeFilter !== "all" || kindFilter !== "all";
+
+  return (
+    <>
+      <section className="hero">
+        <div className="frame hero-inner">
+          <h1>
+            {categoryLabel ? (
+              <>
+                Go <span>{categoryLabel}</span>
+              </>
+            ) : (
+              <>
+                API <span>Search</span>
+              </>
+            )}
+          </h1>
+          <p>
+            {kindFilter === "package" ? (
+              "Browse top-level packages or search by full import path, such as net/http."
+            ) : (
+              <>
+                Search and filter every exported symbol in the Go{" "}
+                {data.meta.release !== "unavailable" ? data.meta.release : ""} standard library.
+              </>
+            )}
+          </p>
+          <div className="hero-search">
+            <SearchIcon className="size-[21px]" />
+            <input
+              ref={heroInputRef}
+              value={query}
+              onChange={(event) => onQueryChange(event.target.value)}
+              placeholder={
+                categoryLabel ? `Search ${categoryLabel.toLowerCase()}…` : "Search Go APIs…"
+              }
+              aria-label="Filter Go APIs"
+              autoComplete="off"
+              spellCheck={false}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") onQueryChange("");
+              }}
+            />
+            {query ? (
+              <button
+                type="button"
+                className="search-clear-button"
+                aria-label="Clear search"
+                onClick={() => {
+                  onQueryChange("");
+                  heroInputRef.current?.focus();
+                }}
+              >
+                <XIcon className="size-4" />
+              </button>
+            ) : (
+              <kbd>/</kbd>
+            )}
+          </div>
+          <div className="hot">
+            <span>Common APIs</span>
+            {popular.slice(0, 4).map((entry) => (
+              <button
+                key={`${entry.path}-${entry.name}`}
+                type="button"
+                onClick={() => onOpenEntry(entry)}
+              >
+                {entry.name.replace(/\(\)$/, "")}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <div className="frame reference-body">
+        <div className="browser-tools">
+          <fieldset className="pills" aria-label="Filter by API kind">
+            {kindItems.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                aria-pressed={kindFilter === item.value}
+                onClick={() => onKindChange(item.value)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </fieldset>
+          <div className="count-line">
+            {loading ? <Spinner className="size-3.5" /> : null}
+            <span aria-live="polite">
+              {data.meta.release !== "unavailable" ? `go${data.meta.release} · ` : ""}
+              {loading
+                ? "Searching…"
+                : `${data.total.toLocaleString()} ${kindFilter === "constant" ? "constant groups" : (categoryLabel?.toLowerCase() ?? "APIs")}`}
+            </span>
+            {hasFilters ? (
+              <button type="button" className="reset-link" onClick={onReset}>
+                Reset filters
+              </button>
+            ) : null}
+            <Select
+              items={typeItems}
+              value={typeFilter}
+              onValueChange={(value) => onTypeChange(value ?? "all")}
+            >
+              <SelectTrigger className="select-filter" aria-label="Filter by package group">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {typeItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div className="panel" aria-busy={loading}>
+          {!data.available ? (
+            <div className="empty">
+              No Go docs generated. Run <code>pnpm sync:go</code> with a local godoc server to
+              generate API data.
+            </div>
+          ) : error ? (
+            <div className="empty">
+              {error}{" "}
+              <Button variant="link" size="sm" onClick={onRetry}>
+                Retry
+              </Button>
+            </div>
+          ) : loading && data.entries.length === 0 ? (
+            <GoListSkeleton />
+          ) : data.entries.length === 0 ? (
+            <div className="empty">No matching APIs. Try another package, type, or symbol.</div>
+          ) : (
+            data.entries.map((entry) => (
+              <ApiRow key={`${entry.path}-${entry.name}`} entry={entry} onOpen={onOpenEntry} />
+            ))
+          )}
+        </div>
+
+        {data.totalPages > 1 ? (
+          <div className="pager">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={data.page <= 1 || loading}
+              onClick={() => {
+                onPageChange(data.page - 1);
+                window.requestAnimationFrame(() => {
+                  document
+                    .querySelector(".reference-body")
+                    ?.scrollIntoView({ block: "start", behavior: "smooth" });
+                });
+              }}
+            >
+              <ChevronLeftIcon />
+              Previous
+            </Button>
+            <span>
+              {data.page} / {data.totalPages}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={data.page >= data.totalPages || loading}
+              onClick={() => {
+                onPageChange(data.page + 1);
+                window.requestAnimationFrame(() => {
+                  document
+                    .querySelector(".reference-body")
+                    ?.scrollIntoView({ block: "start", behavior: "smooth" });
+                });
+              }}
+            >
+              Next
+              <ChevronRightIcon />
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+const sidebarComponents = {
+  Item({ item }: { item: Item & { active?: boolean; navigate?: () => void } }) {
+    const { setOpen } = useSidebar();
+    return (
+      <a
+        href={item.url}
+        aria-current={item.active ? "page" : undefined}
+        className="rounded-lg p-2 text-sm text-fd-muted-foreground hover:bg-fd-accent aria-[current=page]:bg-fd-primary/10 aria-[current=page]:text-fd-primary"
+        onClick={(event) => {
+          if (!item.navigate || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+            return;
+          event.preventDefault();
+          setOpen(false);
+          item.navigate();
+        }}
+      >
+        {item.name}
+      </a>
+    );
+  },
+};
+
+function DocsHomeLink({ className }: { className?: string }) {
+  return (
+    <a className={className} href="/">
+      Go Standard Library
+    </a>
+  );
+}
+
+function DocView({
+  selection,
+  pageData,
+  docLoading,
+  docError,
+  libraries,
+  release,
+  docContentRef,
+  onOpenLibraries,
+  onOpenEntry,
+  onRetry,
+  onSectionClick,
+}: {
+  selection: DocSelection;
+  pageData: GoPageResponse | null;
+  docLoading: boolean;
+  docError: string | null;
+  libraries: GoLibrary[];
+  release: string;
+  docContentRef: RefObject<HTMLDivElement | null>;
+  onOpenLibraries: () => void;
+  onOpenEntry: (entry: GoDocEntry) => void;
+  onRetry: () => void;
+  onSectionClick: (id: string) => void;
+}) {
+  const toc = useMemo(() => (pageData ? extractToc(pageData.html) : []), [pageData]);
+  const contentHtml = useMemo(
+    () => (pageData ? stripLeadingHeading(pageData.html) : ""),
+    [pageData],
+  );
+  const externalUrl = pkgGoDevUrlForSelection(selection.pagePath, selection.fragment);
+  const currentPackage = packagePathFromPage(selection.pagePath);
+
+  const library = libraries.find((group) => group.name === currentPackage.split("/")[0]);
+  const tree = useMemo(
+    () => ({
+      name: library?.name ?? "Go Reference",
+      children: [
+        {
+          type: "page" as const,
+          name: "← All libraries",
+          url: "/?view=libraries",
+          navigate: onOpenLibraries,
+        },
+        { type: "separator" as const, name: library ? library.name + " · Packages" : "Packages" },
+        ...(library?.packages ?? []).map((entry) => ({
+          type: "page" as const,
+          name: entry.name,
+          url: `/?doc=${encodeURIComponent(entry.path)}`,
+          active: entry.name === currentPackage,
+          navigate: () => onOpenEntry(entry),
+        })),
+      ],
+    }),
+    [library, currentPackage, onOpenLibraries, onOpenEntry],
+  );
+
+  const headings = useMemo(
+    () => toc.map(({ id, title }) => ({ url: `#${id}`, title, depth: 2 })),
+    [toc],
+  );
+
+  return (
+    <RootProvider theme={{ enabled: false }} search={{ enabled: false }}>
+      <DocsLayout
+        tree={tree}
+        slots={{ navTitle: DocsHomeLink }}
+        sidebar={{ components: sidebarComponents }}
+        themeSwitch={{ enabled: false }}
+        searchToggle={{ enabled: false }}
+        containerProps={{
+          onClick(event) {
+            const anchor =
+              event.target instanceof Element
+                ? event.target.closest<HTMLAnchorElement>(
+                    '#nd-toc a[href^="#"], [data-toc-popover] a[href^="#"]',
+                  )
+                : null;
+            if (!anchor || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onSectionClick(anchor.hash.slice(1));
+          },
+        }}
+      >
+        <DocsPage
+          toc={headings}
+          breadcrumb={{ enabled: false }}
+          footer={{ enabled: false }}
+          tableOfContent={{ style: "clerk" }}
+        >
+          <nav className="breadcrumbs" aria-label="Breadcrumb">
+            <button type="button" onClick={onOpenLibraries}>
+              Libraries
+            </button>
+            <ChevronRightIcon />
+            <span>{packageTitleFromPath(selection.pagePath)}</span>
+          </nav>
+
+          <header className="doc-heading">
+            <DocsTitle>{packageTitle(selection)}</DocsTitle>
+            <a
+              href={externalUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="doc-external"
+              aria-label="Open on pkg.go.dev"
+            >
+              pkg.go.dev
+              <ExternalLinkIcon className="size-3.5" />
+            </a>
+          </header>
+
+          <div className="tags">
+            <Badge variant="secondary">{selection.fragment ? "Symbol" : "Package"}</Badge>
+            {selection.fragment ? (
+              <Badge variant="outline" className="font-mono">
+                #{selection.fragment}
+              </Badge>
+            ) : null}
+            {release !== "unavailable" ? <Badge variant="outline">go{release}</Badge> : null}
+          </div>
+
+          <p className="qualified">
+            {currentPackage || "std"}
+            {selection.fragment ? `#${selection.fragment}` : ""}
+          </p>
+
+          <div className="doc-content" ref={docContentRef}>
+            {docLoading ? (
+              <div className="doc-state">
+                <GoDocSkeleton />
+              </div>
+            ) : null}
+            {docError && !docLoading ? (
+              <Empty className="border">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <BookOpenIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>Unable to load documentation</EmptyTitle>
+                  <EmptyDescription>{docError}</EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button variant="outline" size="sm" onClick={onRetry}>
+                    <RefreshCwIcon />
+                    Retry
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            ) : null}
+            {pageData && !docLoading ? (
+              <DocsBody className="go-doc" dangerouslySetInnerHTML={{ __html: contentHtml }} />
+            ) : null}
+          </div>
+        </DocsPage>
+      </DocsLayout>
+    </RootProvider>
+  );
+}
+
 export function GoExplorer({
   initial,
+  initialMode,
   initialQuery,
   initialType,
+  initialKind,
   initialPage,
   initialSelection,
   initialPageData,
+  featuredEntries,
+  libraries,
 }: GoExplorerProps) {
+  const [mode, setMode] = useState<GoExplorerMode>(initialMode);
   const [data, setData] = useState<GoEntriesResponse>(initial);
   const [query, setQuery] = useState(initialQuery);
   const [typeFilter, setTypeFilter] = useState(initialType || "all");
+  const [kindFilter, setKindFilter] = useState(initialKind || "all");
   const [page, setPage] = useState(initialPage);
   const [entriesLoading, setEntriesLoading] = useState(false);
   const [entriesError, setEntriesError] = useState<string | null>(null);
@@ -140,16 +806,25 @@ export function GoExplorer({
   const [docLoading, setDocLoading] = useState(false);
   const [docError, setDocError] = useState<string | null>(null);
   const [docReloadKey, setDocReloadKey] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getServerThemeSnapshot);
 
   const skipFirstEntriesFetch = useRef(true);
   const entriesRequestId = useRef(0);
   const loadedPagePath = useRef<string | null>(initialPageData?.pagePath ?? null);
-  const viewerRef = useRef<HTMLDivElement>(null);
+  const heroInputRef = useRef<HTMLInputElement>(null);
   const docContentRef = useRef<HTMLDivElement>(null);
+  const skipNextScrollRef = useRef(false);
+
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
+  const openSearch = useCallback(() => setSearchOpen(true), []);
 
   const openEntry = useCallback((entry: GoDocEntry) => {
     const { pagePath, fragment } = splitDocPath(entry.path);
     setSelection({ path: entry.path, pagePath, fragment, label: entry.name });
+    setMode("doc");
+    setSearchOpen(false);
+    window.scrollTo({ top: 0, behavior: "auto" });
   }, []);
 
   const openPath = useCallback((path: string, label: string | null) => {
@@ -160,6 +835,57 @@ export function GoExplorer({
       fragment,
       label,
     });
+    setMode("doc");
+    setSearchOpen(false);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, []);
+
+  const openOverview = useCallback((view: "home" | "libraries") => {
+    setMode(view);
+    setSelection(null);
+    setPageData(null);
+    setDocError(null);
+    setQuery("");
+    setTypeFilter("all");
+    setKindFilter("all");
+    setPage(1);
+    setSearchOpen(false);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, []);
+
+  const openLibraries = useCallback(() => openOverview("libraries"), [openOverview]);
+
+  const openIndex = useCallback(
+    (kind?: string, reset = false) => {
+      setMode("index");
+      setSelection(null);
+      setPageData(null);
+      setDocError(null);
+      setSearchOpen(false);
+      if (reset) {
+        setQuery("");
+        setTypeFilter("all");
+        setKindFilter(kind ?? "all");
+        setPage(1);
+      } else if (kind && kind !== kindFilter) {
+        setKindFilter(kind);
+        setPage(1);
+      }
+      window.scrollTo({ top: 0, behavior: "auto" });
+    },
+    [kindFilter],
+  );
+
+  const handleSearchViewAll = useCallback((value: string) => {
+    setMode("index");
+    setSelection(null);
+    setPageData(null);
+    setDocError(null);
+    setQuery(value);
+    setTypeFilter("all");
+    setKindFilter("all");
+    setPage(1);
+    window.scrollTo({ top: 0, behavior: "auto" });
   }, []);
 
   useEffect(() => {
@@ -167,6 +893,7 @@ export function GoExplorer({
       skipFirstEntriesFetch.current = false;
       return;
     }
+    if (mode !== "index") return;
 
     const controller = new AbortController();
     const requestId = entriesRequestId.current + 1;
@@ -184,6 +911,7 @@ export function GoExplorer({
           });
           if (trimmedQuery) params.set("q", trimmedQuery);
           if (typeFilter !== "all") params.set("type", typeFilter);
+          if (kindFilter !== "all") params.set("kind", kindFilter);
 
           const response = await fetch(`/api/go/entries?${params.toString()}`, {
             signal: controller.signal,
@@ -193,10 +921,10 @@ export function GoExplorer({
           if (requestId !== entriesRequestId.current) return;
           setData(result);
           if (result.page !== page) setPage(result.page);
-        } catch (error) {
+        } catch (caught) {
           if (controller.signal.aborted) return;
           if (requestId === entriesRequestId.current) {
-            setEntriesError(error instanceof Error ? error.message : "Search failed");
+            setEntriesError(caught instanceof Error ? caught.message : "Search failed");
           }
         } finally {
           if (!controller.signal.aborted && requestId === entriesRequestId.current) {
@@ -211,17 +939,17 @@ export function GoExplorer({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, typeFilter, page, entriesReloadKey]);
+  }, [mode, query, typeFilter, kindFilter, page, entriesReloadKey]);
 
-  const activePagePath = selection?.pagePath ?? null;
+  const activePagePath = mode === "doc" ? (selection?.pagePath ?? null) : null;
   useEffect(() => {
     if (!activePagePath) {
       loadedPagePath.current = null;
       return;
     }
-
     if (loadedPagePath.current === activePagePath) return;
 
+    loadedPagePath.current = null;
     const controller = new AbortController();
     setDocLoading(true);
     setDocError(null);
@@ -243,9 +971,9 @@ export function GoExplorer({
         loadedPagePath.current = result.pagePath;
         setPageData(result);
       })
-      .catch((error: unknown) => {
+      .catch((caught: unknown) => {
         if (controller.signal.aborted) return;
-        setDocError(error instanceof Error ? error.message : "Unable to load page");
+        setDocError(caught instanceof Error ? caught.message : "Unable to load page");
       })
       .finally(() => {
         if (!controller.signal.aborted) setDocLoading(false);
@@ -255,34 +983,74 @@ export function GoExplorer({
   }, [activePagePath, docReloadKey]);
 
   useEffect(() => {
-    const url = new URL(window.location.href);
-    if (selection) url.searchParams.set("doc", selection.path);
-    else url.searchParams.delete("doc");
-    if (query.trim()) url.searchParams.set("q", query.trim());
-    else url.searchParams.delete("q");
-    if (typeFilter !== "all") url.searchParams.set("type", typeFilter);
-    else url.searchParams.delete("type");
-    if (page > 1) url.searchParams.set("page", String(page));
-    else url.searchParams.delete("page");
-    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
-  }, [selection, query, typeFilter, page]);
-
-  useEffect(() => {
-    if (!pageData) return;
-    const viewport = viewerRef.current?.querySelector<HTMLElement>(
-      '[data-slot="scroll-area-viewport"]',
-    );
-    if (!viewport) return;
-
+    if (mode !== "doc" || !pageData) return;
     if (selection?.fragment) {
-      const target = document.getElementById(selection.fragment);
-      if (target) {
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (skipNextScrollRef.current) {
+        skipNextScrollRef.current = false;
         return;
       }
+      const frame = window.requestAnimationFrame(() => {
+        document
+          .getElementById(selection.fragment ?? "")
+          ?.scrollIntoView({ behavior: "auto", block: "start" });
+      });
+      return () => window.cancelAnimationFrame(frame);
     }
-    viewport.scrollTop = 0;
-  }, [pageData, selection?.fragment]);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [mode, pageData, selection?.fragment]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("doc");
+    url.searchParams.delete("view");
+    url.searchParams.delete("q");
+    url.searchParams.delete("type");
+    url.searchParams.delete("kind");
+    url.searchParams.delete("page");
+
+    if (mode === "doc" && selection) {
+      url.searchParams.set("doc", selection.path);
+    } else if (mode === "libraries") {
+      url.searchParams.set("view", "libraries");
+    } else if (mode === "index") {
+      url.searchParams.set("view", "index");
+      if (query.trim()) url.searchParams.set("q", query.trim());
+      if (typeFilter !== "all") url.searchParams.set("type", typeFilter);
+      if (kindFilter !== "all") url.searchParams.set("kind", kindFilter);
+      if (page > 1) url.searchParams.set("page", String(page));
+    }
+    const route = { mode, selection, query, typeFilter, kindFilter, page };
+    const previous: typeof route | undefined = window.history.state?.goAtlas;
+    const destination = `${url.pathname}${url.search}`;
+    if (
+      previous &&
+      (previous.mode !== mode ||
+        previous.selection?.path !== selection?.path ||
+        previous.kindFilter !== kindFilter ||
+        previous.typeFilter !== typeFilter ||
+        (previous.page !== page && previous.query === query))
+    ) {
+      window.history.pushState({ goAtlas: route }, "", destination);
+    } else {
+      window.history.replaceState({ goAtlas: route }, "", destination);
+    }
+  }, [mode, selection, query, typeFilter, kindFilter, page]);
+
+  useEffect(() => {
+    function restoreRoute(event: PopStateEvent) {
+      const route = event.state?.goAtlas;
+      if (!route) return;
+      setSearchOpen(false);
+      setMode(route.mode);
+      setSelection(route.selection);
+      setQuery(route.query);
+      setTypeFilter(route.typeFilter);
+      setKindFilter(route.kindFilter);
+      setPage(route.page);
+    }
+    window.addEventListener("popstate", restoreRoute);
+    return () => window.removeEventListener("popstate", restoreRoute);
+  }, []);
 
   const handleDocClick = useCallback(
     (event: globalThis.MouseEvent) => {
@@ -297,9 +1065,13 @@ export function GoExplorer({
       if (href.startsWith("#")) {
         const fragment = decodeFragment(href.slice(1));
         if (!fragment || !selection) return;
-        setSelection({ ...selection, fragment });
-        const target = document.getElementById(fragment);
-        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+        skipNextScrollRef.current = true;
+        setSelection({
+          ...selection,
+          fragment,
+          path: `${selection.pagePath}#${fragment}`,
+        });
+        document.getElementById(fragment)?.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       }
 
@@ -324,331 +1096,186 @@ export function GoExplorer({
     return () => node.removeEventListener("click", handleDocClick);
   }, [handleDocClick, pageData]);
 
-  const typeItems = useMemo(
-    () => [
-      { value: "all", label: `All packages (${data.stats.entries.toLocaleString()})` },
-      ...data.types.map((type) => ({
-        value: type.name,
-        label: `${type.name} (${type.count})`,
-      })),
-    ],
-    [data.stats.entries, data.types],
-  );
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector(".example-dialog[open]")) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchOpen((open) => !open);
+        return;
+      }
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        document.querySelector("dialog, [role='dialog']") ||
+        target?.closest("input, textarea, select, [contenteditable='true']")
+      ) {
+        return;
+      }
+      if (event.key === "/" && mode === "index") {
+        event.preventDefault();
+        heroInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mode]);
 
-  const pkgGoDevUrl = selection
-    ? `https://pkg.go.dev/${packagePath(selection.pagePath)}${selection.fragment ? `#${selection.fragment}` : ""}`
-    : "https://pkg.go.dev/std";
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(THEME_STORAGE_KEY) === "light") {
+        document.documentElement.classList.add("light");
+        window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
+      }
+    } catch {
+      // Keep the dark default when storage is unavailable.
+    }
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    const next = document.documentElement.classList.contains("light") ? "dark" : "light";
+    document.documentElement.classList.toggle("light", next === "light");
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // Preferences still apply for the current session.
+    }
+    window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
+  }, []);
+
+  const handleQueryChange = useCallback((value: string) => {
+    setQuery(value);
+    setPage(1);
+  }, []);
+
+  const handleTypeChange = useCallback((value: string) => {
+    setTypeFilter(value);
+    setPage(1);
+  }, []);
+
+  const handleKindChange = useCallback((value: string) => {
+    setKindFilter(value);
+    setPage(1);
+  }, []);
+
+  const handleResetFilters = useCallback(() => {
+    setQuery("");
+    setTypeFilter("all");
+    setKindFilter("all");
+    setPage(1);
+  }, []);
+
+  const handleEntriesRetry = useCallback(() => {
+    setEntriesError(null);
+    setEntriesReloadKey((key) => key + 1);
+  }, []);
+
+  const handleDocRetry = useCallback(() => {
+    loadedPagePath.current = null;
+    setDocError(null);
+    setDocReloadKey((key) => key + 1);
+  }, []);
+
+  const handleSectionClick = useCallback((id: string) => {
+    skipNextScrollRef.current = true;
+    setSelection((current) =>
+      current ? { ...current, fragment: id, path: `${current.pagePath}#${id}` } : current,
+    );
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
+
+  const searchPopularEntries = useMemo(
+    () => (featuredEntries.length > 0 ? featuredEntries : data.entries.slice(0, 8)),
+    [featuredEntries, data.entries],
+  );
+  const MainContainer = mode === "doc" ? "div" : "main";
 
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b bg-background px-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Code2Icon className="size-4" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="truncate text-sm leading-5 font-semibold">Go Atlas</h1>
-            <p className="hidden truncate text-xs text-muted-foreground sm:block">
-              Standard library API reference
-            </p>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Badge variant="outline" className="font-mono">
-            go{data.meta.release}
-          </Badge>
-          <Badge variant="secondary" className="hidden sm:inline-flex">
-            {data.stats.entries.toLocaleString()} APIs
-          </Badge>
-        </div>
-      </header>
+    <>
+      <SiteHeader
+        release={data.meta.release}
+        theme={theme}
+        onHome={() => openOverview("home")}
+        onOpenLibraries={openLibraries}
+        librariesActive={mode === "libraries"}
+        activeKind={mode === "index" ? kindFilter : undefined}
+        onOpenIndex={(kind) => openIndex(kind, true)}
+        onOpenSearch={openSearch}
+        onToggleTheme={toggleTheme}
+      />
 
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,45%)_minmax(0,1fr)] md:grid-cols-[360px_1fr] md:grid-rows-1">
-        <aside className="flex min-h-0 flex-col border-b bg-background md:border-r md:border-b-0">
-          <div className="flex shrink-0 flex-col gap-2 border-b p-3">
-            <InputGroup>
-              <InputGroupAddon align="inline-start">
-                <SearchIcon />
-              </InputGroupAddon>
-              <InputGroupInput
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search packages, types, funcs..."
-                aria-label="Search Go API"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              {query ? (
-                <InputGroupAddon align="inline-end">
-                  <InputGroupButton
-                    size="icon-xs"
-                    aria-label="Clear search"
-                    onClick={() => {
-                      setQuery("");
-                      setPage(1);
-                    }}
-                  >
-                    <XIcon />
-                  </InputGroupButton>
-                </InputGroupAddon>
-              ) : null}
-            </InputGroup>
+      <MainContainer className="site-main">
+        {mode === "home" ? (
+          <HomeView
+            data={data}
+            featuredEntries={featuredEntries}
+            onOpenSearch={openSearch}
+            onOpenEntry={openEntry}
+            onOpenIndex={(kind) => openIndex(kind, true)}
+          />
+        ) : mode === "libraries" ? (
+          <LibrariesView libraries={libraries} onOpenEntry={openEntry} />
+        ) : mode === "index" ? (
+          <IndexView
+            data={data}
+            query={query}
+            typeFilter={typeFilter}
+            kindFilter={kindFilter}
+            loading={entriesLoading}
+            error={entriesError}
+            heroInputRef={heroInputRef}
+            featuredEntries={featuredEntries}
+            onQueryChange={handleQueryChange}
+            onTypeChange={handleTypeChange}
+            onKindChange={handleKindChange}
+            onPageChange={setPage}
+            onRetry={handleEntriesRetry}
+            onReset={handleResetFilters}
+            onOpenEntry={openEntry}
+          />
+        ) : selection ? (
+          <DocView
+            selection={selection}
+            pageData={pageData}
+            docLoading={docLoading}
+            docError={docError}
+            libraries={libraries}
+            release={data.meta.release}
+            docContentRef={docContentRef}
+            onOpenLibraries={openLibraries}
+            onOpenEntry={openEntry}
+            onRetry={handleDocRetry}
+            onSectionClick={handleSectionClick}
+          />
+        ) : (
+          <HomeView
+            data={data}
+            featuredEntries={featuredEntries}
+            onOpenSearch={openSearch}
+            onOpenEntry={openEntry}
+            onOpenIndex={(kind) => openIndex(kind, true)}
+          />
+        )}
+      </MainContainer>
 
-            <Select
-              items={typeItems}
-              value={typeFilter}
-              onValueChange={(value) => {
-                setTypeFilter(value ?? "all");
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="w-full" aria-label="Filter by package group">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {typeItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+      <footer className="frame site-footer">
+        <span>
+          Go Atlas
+          {data.meta.release !== "unavailable" ? ` · go${data.meta.release}` : ""}
+        </span>
+        <a href="https://go.dev/doc/" target="_blank" rel="noreferrer">
+          Go official documentation ↗
+        </a>
+      </footer>
 
-            <div className="flex items-center justify-between gap-2 px-0.5 text-xs text-muted-foreground">
-              <span>
-                {entriesLoading
-                  ? "Searching..."
-                  : `${data.total.toLocaleString()} result${data.total === 1 ? "" : "s"}`}
-              </span>
-              {entriesLoading ? <Spinner /> : null}
-            </div>
-          </div>
-
-          <div className="min-h-0 flex-1">
-            <ScrollArea className="size-full">
-              {!data.available ? (
-                <Empty className="py-10">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <BookOpenIcon />
-                    </EmptyMedia>
-                    <EmptyTitle>No Go docs generated</EmptyTitle>
-                    <EmptyDescription>
-                      Run <code className="rounded bg-muted px-1 py-0.5">pnpm sync:go</code> with a
-                      local <code className="rounded bg-muted px-1 py-0.5">godoc</code> server to
-                      generate API data.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              ) : entriesError ? (
-                <Empty className="py-10">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <CircleAlertIcon />
-                    </EmptyMedia>
-                    <EmptyTitle>Search failed</EmptyTitle>
-                    <EmptyDescription>{entriesError}</EmptyDescription>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setEntriesError(null);
-                        setEntriesReloadKey((key) => key + 1);
-                      }}
-                    >
-                      <RefreshCwIcon data-icon="inline-start" />
-                      Retry
-                    </Button>
-                  </EmptyContent>
-                </Empty>
-              ) : entriesLoading && data.entries.length === 0 ? (
-                <GoListSkeleton />
-              ) : data.entries.length === 0 ? (
-                <Empty className="py-10">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <SearchIcon />
-                    </EmptyMedia>
-                    <EmptyTitle>No matching APIs</EmptyTitle>
-                    <EmptyDescription>
-                      Try a different package, type, or symbol name.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              ) : (
-                <div className="flex flex-col gap-0.5 p-2">
-                  {data.entries.map((entry) => {
-                    const selected = selection?.path === entry.path;
-                    return (
-                      <button
-                        key={`${entry.path}-${entry.name}`}
-                        type="button"
-                        onClick={() => openEntry(entry)}
-                        className={cn(
-                          "flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                          selected && "bg-muted",
-                        )}
-                      >
-                        <span className="truncate font-mono text-[13px] leading-5 text-foreground">
-                          {entry.name}
-                        </span>
-                        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                          <Badge
-                            variant="outline"
-                            className="h-4 max-w-32 shrink-0 truncate px-1.5 text-[10px] font-normal"
-                          >
-                            {entry.type}
-                          </Badge>
-                          <span className="truncate">{entry.path.split("#")[0]}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </ScrollArea>
-          </div>
-
-          {data.available && data.totalPages > 1 ? (
-            <div className="flex shrink-0 items-center justify-between gap-1 border-t p-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={data.page <= 1 || entriesLoading}
-                onClick={() => setPage(data.page - 1)}
-              >
-                <ChevronLeftIcon data-icon="inline-start" />
-                Previous
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                {data.page} / {data.totalPages}
-              </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={data.page >= data.totalPages || entriesLoading}
-                onClick={() => setPage(data.page + 1)}
-              >
-                Next
-                <ChevronRightIcon data-icon="inline-end" />
-              </Button>
-            </div>
-          ) : null}
-        </aside>
-
-        <section className="flex min-h-0 min-w-0 flex-col">
-          {selection ? (
-            <>
-              <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <h2 className="truncate font-mono text-sm font-semibold">
-                      {packageTitle(selection)}
-                    </h2>
-                    {selection.fragment ? (
-                      <Badge variant="secondary" className="font-mono text-[11px]">
-                        #{selection.fragment}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <p className="truncate font-mono text-xs text-muted-foreground">
-                    {selection.pagePath}
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  render={
-                    <a
-                      href={pkgGoDevUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label="Open in pkg.go.dev"
-                    />
-                  }
-                  nativeButton={false}
-                >
-                  pkg.go.dev
-                  <ExternalLinkIcon data-icon="inline-end" />
-                </Button>
-              </div>
-
-              <div ref={viewerRef} className="min-h-0 flex-1">
-                <ScrollArea className="size-full">
-                  <div className="mx-auto w-full max-w-4xl px-5 py-6 md:px-8">
-                    {docLoading ? <GoDocSkeleton /> : null}
-                    {docError && !docLoading ? (
-                      <Empty className="border">
-                        <EmptyHeader>
-                          <EmptyMedia variant="icon">
-                            <CircleAlertIcon />
-                          </EmptyMedia>
-                          <EmptyTitle>Unable to load documentation</EmptyTitle>
-                          <EmptyDescription>{docError}</EmptyDescription>
-                        </EmptyHeader>
-                        <EmptyContent>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              loadedPagePath.current = null;
-                              setDocReloadKey((key) => key + 1);
-                            }}
-                          >
-                            <RefreshCwIcon data-icon="inline-start" />
-                            Retry
-                          </Button>
-                        </EmptyContent>
-                      </Empty>
-                    ) : null}
-                    {pageData && !docLoading ? (
-                      <div ref={docContentRef}>
-                        <article
-                          className="go-doc"
-                          dangerouslySetInnerHTML={{ __html: pageData.html }}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-                </ScrollArea>
-              </div>
-            </>
-          ) : (
-            <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-              <Empty className="max-w-md border">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <BookOpenIcon />
-                  </EmptyMedia>
-                  <EmptyTitle>Explore the Go standard library</EmptyTitle>
-                  <EmptyDescription>
-                    Search by package, type, function, or method in the sidebar, or pick a result to
-                    read its API documentation.
-                  </EmptyDescription>
-                </EmptyHeader>
-                {data.available ? (
-                  <EmptyContent>
-                    <div className="flex flex-wrap justify-center gap-2">
-                      <Badge variant="secondary">
-                        {data.stats.packages.toLocaleString()} packages
-                      </Badge>
-                      <Badge variant="secondary">{data.stats.entries.toLocaleString()} APIs</Badge>
-                      <Badge variant="secondary">{data.stats.types.toLocaleString()} groups</Badge>
-                    </div>
-                  </EmptyContent>
-                ) : null}
-              </Empty>
-            </div>
-          )}
-        </section>
-      </div>
-    </div>
+      {searchOpen ? (
+        <SearchDialog
+          popularEntries={searchPopularEntries}
+          onClose={closeSearch}
+          onSelect={openEntry}
+          onViewAll={handleSearchViewAll}
+        />
+      ) : null}
+    </>
   );
 }

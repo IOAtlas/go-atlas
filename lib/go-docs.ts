@@ -3,11 +3,15 @@ import path from "node:path";
 import type {
   GoDocEntry,
   GoDocIndex,
+  GoLibrary,
+  GoDocKind,
   GoDocMeta,
   GoDocPages,
   GoEntriesResponse,
   GoPageResponse,
+  GoEntryKind,
 } from "./go-docs-types";
+import { packagePathFromPage, entryKind, GO_ENTRY_KINDS } from "./go-docs-utils";
 
 const DATA_DIR = path.join(process.cwd(), "data", "go");
 const DEFAULT_LIMIT = 80;
@@ -43,8 +47,33 @@ export function getGoMeta(): Promise<GoDocMeta | null> {
   return readJsonFile<GoDocMeta>("meta.json");
 }
 
-export function getGoIndex(): Promise<GoDocIndex | null> {
-  return readJsonFile<GoDocIndex>("index.json");
+export async function getGoIndex(): Promise<GoDocIndex | null> {
+  const index = await readJsonFile<GoDocIndex>("index.json");
+  if (!index) return null;
+  return {
+    ...index,
+    entries: index.entries.map((entry) => {
+      const kind = entryKind(entry);
+      const name = kind === "package" ? packagePathFromPage(entry.path) : entry.name;
+      return { ...entry, kind, name };
+    }),
+  };
+}
+
+export function groupLibraries(entries: GoDocEntry[]): GoLibrary[] {
+  const groups = new Map<string, GoDocEntry[]>();
+  for (const entry of entries) {
+    if (entryKind(entry) !== "package") continue;
+    const library = entry.name.split("/")[0];
+    if (!library) continue;
+    const packages = groups.get(library) ?? [];
+    packages.push(entry);
+    groups.set(library, packages);
+  }
+  return Array.from(groups, ([name, packages]) => ({
+    name,
+    packages: packages.sort((left, right) => left.name.localeCompare(right.name)),
+  })).sort((left, right) => left.name.localeCompare(right.name));
 }
 
 export function getGoPages(): Promise<GoDocPages | null> {
@@ -77,6 +106,7 @@ function countPackages(entries: GoDocEntry[]): number {
 export interface GoEntriesQuery {
   q?: string;
   type?: string;
+  kind?: string;
   page?: number;
   limit?: number;
 }
@@ -103,6 +133,7 @@ export async function queryGoEntries(query: GoEntriesQuery = {}): Promise<GoEntr
       limit,
       totalPages: 0,
       types: [],
+      kinds: [],
       meta: EMPTY_META,
       stats: { entries: 0, packages: 0, types: 0 },
       available: false,
@@ -111,11 +142,24 @@ export async function queryGoEntries(query: GoEntriesQuery = {}): Promise<GoEntr
 
   const normalizedQuery = (query.q ?? "").trim().toLowerCase();
   const normalizedType = (query.type ?? "").trim();
+  const normalizedKind = (query.kind ?? "").trim();
   const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
 
   let filtered = index.entries;
   if (normalizedType && normalizedType !== "all") {
     filtered = filtered.filter((entry) => entry.type === normalizedType);
+  }
+  if (normalizedKind && normalizedKind !== "all") {
+    filtered = filtered.filter((entry) => entryKind(entry) === normalizedKind);
+  }
+  if (
+    normalizedKind === "package" &&
+    !tokens.length &&
+    (!normalizedType || normalizedType === "all")
+  ) {
+    filtered = filtered
+      .filter((entry) => !entry.name.includes("/"))
+      .sort((left, right) => left.name.localeCompare(right.name));
   }
   if (tokens.length > 0) {
     const scored = filtered
@@ -137,6 +181,15 @@ export async function queryGoEntries(query: GoEntriesQuery = {}): Promise<GoEntr
   const requestedPage = Number.isFinite(query.page) ? Math.max(1, Math.floor(query.page ?? 1)) : 1;
   const page = total === 0 ? 1 : Math.min(requestedPage, totalPages);
   const start = (page - 1) * limit;
+  const kindCounts = new Map<GoEntryKind, number>();
+  for (const entry of index.entries) {
+    const kind = entryKind(entry);
+    kindCounts.set(kind, (kindCounts.get(kind) ?? 0) + 1);
+  }
+  const kinds: GoDocKind[] = GO_ENTRY_KINDS.map((name) => ({
+    name,
+    count: kindCounts.get(name) ?? 0,
+  }));
 
   return {
     entries: filtered.slice(start, start + limit),
@@ -145,6 +198,7 @@ export async function queryGoEntries(query: GoEntriesQuery = {}): Promise<GoEntr
     limit,
     totalPages,
     types: index.types,
+    kinds,
     meta: { name: meta.name, release: meta.release, mtime: meta.mtime },
     stats: {
       entries: index.entries.length,

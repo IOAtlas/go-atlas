@@ -1,7 +1,13 @@
 import type { NextConfig } from "next";
+import { networkInterfaces } from "node:os";
+
+const localAddresses = Object.values(networkInterfaces())
+  .flat()
+  .flatMap((entry) => (entry?.family === "IPv4" && !entry.internal ? [entry.address] : []))
+  .filter((address) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address));
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  allowedDevOrigins: localAddresses,
   experimental: {
     agentFeedback: true,
   },

@@ -1,8 +1,18 @@
 import { Suspense } from "react";
 import { GoExplorer } from "@/components/go-explorer";
 import { GoExplorerSkeleton } from "@/components/go-explorer-skeleton";
-import { getGoPage, queryGoEntries } from "@/lib/go-docs";
-import type { GoDocEntry } from "@/lib/go-docs-types";
+import { getGoIndex, getGoPage, groupLibraries, queryGoEntries } from "@/lib/go-docs";
+import type { GoDocEntry, GoExplorerMode } from "@/lib/go-docs-types";
+
+const PAGE_SIZE = 20;
+const FEATURED_ENTRY_NAMES = [
+  "http.ListenAndServe()",
+  "json.Marshal()",
+  "context.WithCancel()",
+  "sync.Mutex",
+  "os.ReadFile()",
+  "fmt.Println()",
+];
 
 function splitDocPath(path: string): { pagePath: string; fragment: string | null } {
   const hashIndex = path.indexOf("#");
@@ -17,57 +27,86 @@ function findEntry(entries: GoDocEntry[], path: string): GoDocEntry | undefined 
   return entries.find((entry) => entry.path === path);
 }
 
+function definedEntries(entries: Array<GoDocEntry | undefined>): GoDocEntry[] {
+  return entries.filter((entry): entry is GoDocEntry => Boolean(entry));
+}
+
 async function GoExplorerLoader({
   searchParams,
 }: {
   searchParams: PageProps<"/">["searchParams"];
 }) {
   const params = (await searchParams) ?? {};
+  const rawView = typeof params.view === "string" ? params.view : "";
   const rawQuery = typeof params.q === "string" ? params.q : "";
   const rawType = typeof params.type === "string" ? params.type : "all";
+  const rawKind = typeof params.kind === "string" ? params.kind : "all";
   const parsedPage = Number.parseInt(typeof params.page === "string" ? params.page : "1", 10);
   const requestedPage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
-  const initial = await queryGoEntries({
-    q: rawQuery,
-    type: rawType,
-    page: requestedPage,
-    limit: 80,
-  });
-
   const requestedDoc = typeof params.doc === "string" ? params.doc : null;
-  const firstPackageEntry =
-    initial.entries.find((entry) => !entry.path.includes("#")) ?? initial.entries[0];
-  const autoEntry =
-    !requestedDoc && !rawQuery.trim() && rawType === "all" ? firstPackageEntry : undefined;
-  const selectionPath = requestedDoc ?? autoEntry?.path ?? null;
-  const selectionFromEntry = selectionPath ? findEntry(initial.entries, selectionPath) : undefined;
-  const selection = selectionPath
+  const initialMode: GoExplorerMode = requestedDoc
+    ? "doc"
+    : rawView === "libraries"
+      ? "libraries"
+      : rawView === "index" ||
+          rawQuery.trim() ||
+          rawType !== "all" ||
+          rawKind !== "all" ||
+          requestedPage > 1
+        ? "index"
+        : "home";
+  const [initial, index] = await Promise.all([
+    queryGoEntries({
+      q: rawQuery,
+      type: rawType,
+      kind: rawKind,
+      page: requestedPage,
+      limit: PAGE_SIZE,
+    }),
+    getGoIndex(),
+  ]);
+
+  const selection = requestedDoc
     ? {
-        ...splitDocPath(selectionPath),
-        path: selectionPath,
-        label: selectionFromEntry?.name ?? autoEntry?.name ?? null,
+        ...splitDocPath(requestedDoc),
+        path: requestedDoc,
+        label:
+          findEntry(index?.entries ?? initial.entries, requestedDoc)?.name ??
+          findEntry(
+            index?.entries ?? initial.entries,
+            `${splitDocPath(requestedDoc).pagePath}/index`,
+          )?.name ??
+          null,
       }
     : null;
   const initialPageData = selection ? await getGoPage(selection.pagePath) : null;
+  const featuredEntries = definedEntries(
+    FEATURED_ENTRY_NAMES.map((name) => index?.entries.find((entry) => entry.name === name)),
+  );
+  const libraries = groupLibraries(index?.entries ?? []);
 
   return (
     <GoExplorer
       initial={initial}
+      initialMode={initialMode}
       initialQuery={rawQuery}
       initialType={rawType}
+      initialKind={rawKind}
       initialPage={initial.page}
       initialSelection={selection}
       initialPageData={initialPageData}
+      featuredEntries={featuredEntries}
+      libraries={libraries}
     />
   );
 }
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
-    <main className="flex h-dvh min-h-0 flex-col overflow-hidden">
+    <div className="min-h-dvh">
       <Suspense fallback={<GoExplorerSkeleton />}>
         <GoExplorerLoader searchParams={searchParams} />
       </Suspense>
-    </main>
+    </div>
   );
 }

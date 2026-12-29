@@ -9,6 +9,7 @@ export async function GET(request: NextRequest) {
   const result = await queryGoEntries({
     q: searchParams.get("q") ?? undefined,
     type: searchParams.get("type") ?? undefined,
+    kind: searchParams.get("kind") ?? undefined,
     page: Number.isFinite(pageValue) ? pageValue : 1,
     limit: Number.isFinite(limitValue) ? limitValue : 80,
   });
