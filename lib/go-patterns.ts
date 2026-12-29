@@ -8,17 +8,6 @@ function pattern(title: string) {
   return { id, title };
 }
 
-function localPattern(title: string, ...paths: string[]) {
-  const { id } = pattern(title);
-  const files: PatternFile[] = (paths.length ? paths : [id.replaceAll("-", "_") + ".go"]).map(
-    (path) => ({
-      path,
-      code: `var ${path.split("/").pop()?.replace(/\.go$/, "")}Pattern = "${title}"`,
-    }),
-  );
-  return { id, title, files };
-}
-
 export const patternCategories = [
   {
     id: "creational",
@@ -63,33 +52,6 @@ export const patternCategories = [
       pattern("State"),
       pattern("Template Method"),
       pattern("Visitor"),
-    ],
-  },
-  {
-    id: "concurrency",
-    title: "Concurrency Patterns",
-    summary: "Coordinate goroutines and channels",
-    patterns: [
-      localPattern("Worker Pool", "main.go", "pool/pool.go", "pool/worker.go", "pool/job.go"),
-      localPattern("Fan-In"),
-      localPattern("Fan-Out"),
-      localPattern("Pipeline"),
-      localPattern("Semaphore"),
-      localPattern("Publish / Subscribe"),
-      localPattern("Context Cancellation"),
-    ],
-  },
-  {
-    id: "idioms",
-    title: "Go Idioms",
-    summary: "Use Go conventions in everyday code",
-    patterns: [
-      localPattern("Functional Options", "main.go", "client/client.go", "client/options.go"),
-      localPattern("Interface Guard"),
-      localPattern("Embedding"),
-      localPattern("Error Wrapping"),
-      localPattern("Graceful Shutdown"),
-      localPattern("Dependency Injection"),
     ],
   },
 ] as const;

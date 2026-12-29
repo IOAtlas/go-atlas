@@ -38,7 +38,6 @@ try {
   const patterns: Record<string, { directory: string; files: PatternFile[] }> = {};
   for (const category of patternCategories) {
     for (const pattern of category.patterns) {
-      if ("files" in pattern) continue;
       const { id } = pattern;
       const directory = directories.get(id);
       if (!directory || patterns[id]) throw new Error(`Missing or duplicate mapping for ${id}`);

@@ -4,12 +4,12 @@ import { patternCategories, resolvePattern } from "./go-patterns";
 
 describe("design pattern snapshot", () => {
   it("keeps the local categories, default selections and deep links", () => {
-    expect(patternCategories.map(({ id, patterns }) => [id, patterns[0].id])).toEqual([
-      ["creational", "factory-method"],
-      ["structural", "adapter"],
-      ["behavioral", "strategy"],
-      ["concurrency", "worker-pool"],
-      ["idioms", "functional-options"],
+    expect(
+      patternCategories.map(({ id, patterns }) => [id, patterns.length, patterns[0].id]),
+    ).toEqual([
+      ["creational", 6, "factory-method"],
+      ["structural", 7, "adapter"],
+      ["behavioral", 11, "strategy"],
     ]);
     for (const category of patternCategories) {
       for (const pattern of category.patterns) {
@@ -19,12 +19,7 @@ describe("design pattern snapshot", () => {
   });
 
   it("maps each repository pattern once, with implementation before tests and notes", () => {
-    const ids: string[] = [];
-    for (const category of patternCategories) {
-      for (const pattern of category.patterns) {
-        if (!("files" in pattern)) ids.push(pattern.id);
-      }
-    }
+    const ids = patternCategories.flatMap(({ patterns }) => patterns.map(({ id }) => id));
     expect(Object.keys(snapshot.patterns)).toEqual(ids);
     expect(snapshot.commit).toMatch(/^[a-f0-9]{40}$/);
     for (const [id, { directory, files }] of Object.entries(snapshot.patterns)) {

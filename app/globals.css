@@ -665,12 +665,12 @@
 }
 .topic-link {
   display: flex;
-  flex: 1;
+  flex: 0 0 80px;
   align-items: center;
   justify-content: space-between;
   text-align: left;
   gap: 8px;
-  padding: 17px 24px;
+  padding: 8px 24px;
   color: var(--muted-foreground);
   font-size: 13px;
 }
@@ -1609,7 +1609,8 @@ html:has(#nd-docs-layout) {
     padding: 18px;
   }
   .topic-link {
-    padding: 12px 18px;
+    flex-basis: 70px;
+    padding-inline: 18px;
     font-size: 13px;
   }
   .api-row {

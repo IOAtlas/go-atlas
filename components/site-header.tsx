@@ -7,8 +7,6 @@ import {
   BoxIcon,
   BlocksIcon,
   WorkflowIcon,
-  NetworkIcon,
-  CodeIcon,
   ChevronDownIcon,
   MoonIcon,
   SearchIcon,
@@ -39,8 +37,6 @@ const patternIcons = {
   creational: BoxIcon,
   structural: BlocksIcon,
   behavioral: WorkflowIcon,
-  concurrency: NetworkIcon,
-  idioms: CodeIcon,
 };
 
 function HeaderMenu({
