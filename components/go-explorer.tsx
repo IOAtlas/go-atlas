@@ -24,6 +24,7 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import type { Item } from "fumadocs-core/page-tree";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
@@ -70,10 +71,14 @@ import type {
   GoLibrary,
   GoPageResponse,
 } from "@/lib/go-docs-types";
-import { PatternWorkspace } from "@/components/pattern-workspace";
 import { resolvePattern } from "@/lib/go-patterns";
 import type { ExampleTopic } from "@/lib/go-examples";
 import { HomeTopics, ExampleDialog } from "@/components/home-topics";
+
+const PatternWorkspace = dynamic(
+  () => import("@/components/pattern-workspace").then((module) => module.PatternWorkspace),
+  { loading: () => <Spinner className="mx-auto my-12" /> },
+);
 
 const PAGE_SIZE = 20;
 const THEME_STORAGE_KEY = "go-atlas-theme";

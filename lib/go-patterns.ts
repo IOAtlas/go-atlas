@@ -3,8 +3,13 @@ export interface PatternFile {
   code: string;
 }
 
-function pattern(title: string, ...paths: string[]) {
+function pattern(title: string) {
   const id = title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return { id, title };
+}
+
+function localPattern(title: string, ...paths: string[]) {
+  const { id } = pattern(title);
   const files: PatternFile[] = (paths.length ? paths : [id.replaceAll("-", "_") + ".go"]).map(
     (path) => ({
       path,
@@ -20,23 +25,12 @@ export const patternCategories = [
     title: "Creational Patterns",
     summary: "Build and configure objects",
     patterns: [
-      pattern(
-        "Factory Method",
-        "main.go",
-        "factory/factory.go",
-        "factory/product/product.go",
-        "factory/product/widget.go",
-      ),
-      pattern(
-        "Abstract Factory",
-        "main.go",
-        "factory.go",
-        "products/button.go",
-        "products/menu.go",
-      ),
-      pattern("Builder", "main.go", "builder.go", "product.go"),
-      pattern("Prototype", "main.go", "prototype.go"),
+      pattern("Factory Method"),
+      pattern("Abstract Factory"),
+      pattern("Builder"),
+      pattern("Prototype"),
       pattern("Singleton"),
+      pattern("Simple Factory"),
     ],
   },
   {
@@ -44,10 +38,10 @@ export const patternCategories = [
     title: "Structural Patterns",
     summary: "Compose types and adapt interfaces",
     patterns: [
-      pattern("Adapter", "main.go", "adapter.go", "legacy/client.go"),
-      pattern("Bridge", "main.go", "bridge.go", "driver.go"),
-      pattern("Composite", "main.go", "tree/node.go", "tree/leaf.go"),
-      pattern("Decorator", "main.go", "handler.go", "middleware/logging.go"),
+      pattern("Adapter"),
+      pattern("Bridge"),
+      pattern("Composite"),
+      pattern("Decorator"),
       pattern("Facade"),
       pattern("Flyweight"),
       pattern("Proxy"),
@@ -58,7 +52,7 @@ export const patternCategories = [
     title: "Behavioral Patterns",
     summary: "Coordinate how objects interact",
     patterns: [
-      pattern("Strategy", "main.go", "strategy/strategy.go", "strategy/sort.go"),
+      pattern("Strategy"),
       pattern("Chain of Responsibility"),
       pattern("Command"),
       pattern("Interpreter"),
@@ -76,13 +70,13 @@ export const patternCategories = [
     title: "Concurrency Patterns",
     summary: "Coordinate goroutines and channels",
     patterns: [
-      pattern("Worker Pool", "main.go", "pool/pool.go", "pool/worker.go", "pool/job.go"),
-      pattern("Fan-In"),
-      pattern("Fan-Out"),
-      pattern("Pipeline"),
-      pattern("Semaphore"),
-      pattern("Publish / Subscribe"),
-      pattern("Context Cancellation"),
+      localPattern("Worker Pool", "main.go", "pool/pool.go", "pool/worker.go", "pool/job.go"),
+      localPattern("Fan-In"),
+      localPattern("Fan-Out"),
+      localPattern("Pipeline"),
+      localPattern("Semaphore"),
+      localPattern("Publish / Subscribe"),
+      localPattern("Context Cancellation"),
     ],
   },
   {
@@ -90,12 +84,12 @@ export const patternCategories = [
     title: "Go Idioms",
     summary: "Use Go conventions in everyday code",
     patterns: [
-      pattern("Functional Options", "main.go", "client/client.go", "client/options.go"),
-      pattern("Interface Guard"),
-      pattern("Embedding"),
-      pattern("Error Wrapping"),
-      pattern("Graceful Shutdown"),
-      pattern("Dependency Injection"),
+      localPattern("Functional Options", "main.go", "client/client.go", "client/options.go"),
+      localPattern("Interface Guard"),
+      localPattern("Embedding"),
+      localPattern("Error Wrapping"),
+      localPattern("Graceful Shutdown"),
+      localPattern("Dependency Injection"),
     ],
   },
 ] as const;

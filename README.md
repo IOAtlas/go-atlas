@@ -40,6 +40,14 @@ pnpm sync:go --base-url http://localhost:6060/pkg/ --out data/go --concurrency 6
 
 也支持环境变量：`GODOC_URL`、`GO_API_OUT`、`GO_API_RELEASE`、`GO_API_CONCURRENCY`。
 
+## 更新设计模式示例
+
+运行 `vp run sync:patterns`。脚本需要 Git 和网络连接，会读取 [senghoo/golang-design-pattern](https://github.com/senghoo/golang-design-pattern) 默认分支的最新提交，生成 `data/patterns.json` 和 [MIT 许可证](public/licenses/golang-design-pattern.txt)。页面按需加载本地快照，浏览时无需访问 GitHub。
+
+分类、排序和默认选项由 `lib/go-patterns.ts` 管理。脚本去掉上游目录的数字前缀，用连字符替换下划线，再按本地模式 ID 匹配。例如 `04_factory_method` 对应 `creational/factory-method`。每个模式先展示 Go 实现，再展示测试和仓库提供的 README。并发模式和 Go 惯用法保留本地内容。
+
+更新后运行 `vp test` 检查映射，并将快照与许可证一起纳入版本管理。
+
 ## API
 
 - `GET /api/go/entries?q=&type=&page=&limit=`：搜索/分页查询 API 条目、包分组与统计信息。

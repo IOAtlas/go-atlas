@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "vp lint",
-    "sync:go": "vpx ./scripts/sync-go-api.ts"
+    "sync:go": "vpx ./scripts/sync-go-api.ts",
+    "sync:patterns": "vpx ./scripts/sync-go-patterns.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

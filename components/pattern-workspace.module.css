@@ -180,12 +180,28 @@
   flex: 1;
 }
 .path {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
   padding: 10px 18px;
   color: var(--muted-foreground);
   border-bottom: 1px solid var(--border);
   font: 12px/1.5 var(--mono);
   white-space: nowrap;
-  overflow-x: auto;
+}
+.path > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.attribution {
+  display: flex;
+  gap: 12px;
+}
+.attribution a:hover {
+  color: var(--primary);
+  text-decoration: underline;
 }
 .preview pre {
   display: flex;
@@ -194,6 +210,13 @@
   flex: 1;
   font: 14px/1.8 var(--mono);
   tab-size: 4;
+}
+.preview .readme {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-sans);
+  line-height: 1.9;
 }
 .preview code {
   font: inherit;

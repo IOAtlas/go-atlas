@@ -1,16 +1,29 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BlocksIcon, ChevronRightIcon, FolderIcon, PanelLeftIcon, XIcon } from "lucide-react";
+import {
+  BlocksIcon,
+  BookOpenIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  PanelLeftIcon,
+  XIcon,
+} from "lucide-react";
 import hljs from "highlight.js/lib/core";
 import go from "highlight.js/lib/languages/go";
 import { GoMark } from "@/components/go-mark";
 import type { PatternCategory, PatternFile } from "@/lib/go-patterns";
+import snapshot from "@/data/patterns.json";
 import styles from "./pattern-workspace.module.css";
 
 hljs.registerLanguage("go", go);
 
 type Pattern = PatternCategory["patterns"][number];
+const sources: Record<string, { directory: string; files: PatternFile[] }> = snapshot.patterns;
+
+function FileIcon({ path }: { path: string }) {
+  return path.endsWith(".md") ? <BookOpenIcon aria-hidden="true" /> : <GoMark />;
+}
 
 export function PatternWorkspace({
   category,
@@ -76,7 +89,7 @@ function FileTree({ files, active, onOpen, prefix = "" }: TreeProps) {
             title={file.path}
             onClick={() => onOpen(file)}
           >
-            <GoMark />
+            <FileIcon path={file.path} />
             <span>{file.path.slice(prefix.length)}</span>
           </button>
         </li>
@@ -101,8 +114,10 @@ function FileTree({ files, active, onOpen, prefix = "" }: TreeProps) {
 }
 
 function Editor({ pattern }: { pattern: Pattern }) {
-  const [tabs, setTabs] = useState(pattern.files);
-  const [active, setActive] = useState<PatternFile | undefined>(pattern.files[0]);
+  const source = sources[pattern.id];
+  const files = "files" in pattern ? pattern.files : source.files;
+  const [tabs, setTabs] = useState(files);
+  const [active, setActive] = useState<PatternFile | undefined>(files[0]);
   const [treeOpen, setTreeOpen] = useState(false);
   const tabRef = useRef<HTMLButtonElement>(null);
   const treeRef = useRef<HTMLElement>(null);
@@ -143,9 +158,9 @@ function Editor({ pattern }: { pattern: Pattern }) {
       <aside ref={treeRef} className={styles.tree} aria-label="Pattern files">
         <h2>
           {pattern.title}
-          <span>{pattern.files.length}</span>
+          <span>{files.length}</span>
         </h2>
-        <FileTree files={pattern.files} active={active?.path} onOpen={openFile} />
+        <FileTree files={files} active={active?.path} onOpen={openFile} />
       </aside>
       <div className={styles.viewer}>
         <div className={styles.bar}>
@@ -179,7 +194,7 @@ function Editor({ pattern }: { pattern: Pattern }) {
                     requestAnimationFrame(() => tabRef.current?.focus());
                   }}
                 >
-                  <GoMark />
+                  <FileIcon path={file.path} />
                   {file.path.split("/").pop()}
                 </button>
                 <button
@@ -202,29 +217,56 @@ function Editor({ pattern }: { pattern: Pattern }) {
           {active ? (
             <>
               <div className={styles.path}>
-                {pattern.id} / {active.path.split("/").join(" / ")}
-              </div>
-              <pre className="pattern-code" key={active.path}>
-                <span aria-hidden="true" className={styles.lines}>
-                  {active.code
-                    .split("\n")
-                    .map((_, index) => index + 1)
-                    .join("\n")}
+                <span>
+                  {pattern.id} / {active.path.split("/").join(" / ")}
                 </span>
-                <code
-                  dangerouslySetInnerHTML={{
-                    __html: hljs.highlight(active.code, { language: "go" }).value,
-                  }}
-                />
-              </pre>
+                {source && (
+                  <span className={styles.attribution}>
+                    <a
+                      href={`${snapshot.repository}/blob/${snapshot.commit}/${source.directory}/${active.path}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      GitHub ↗
+                    </a>
+                    <a
+                      href="/licenses/golang-design-pattern.txt"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      MIT
+                    </a>
+                  </span>
+                )}
+              </div>
+              {active.path.endsWith(".md") ? (
+                <pre className={styles.readme} key={active.path}>
+                  {active.code}
+                </pre>
+              ) : (
+                <pre className="pattern-code" key={active.path}>
+                  <span aria-hidden="true" className={styles.lines}>
+                    {active.code
+                      .trimEnd()
+                      .split("\n")
+                      .map((_, index) => index + 1)
+                      .join("\n")}
+                  </span>
+                  <code
+                    dangerouslySetInnerHTML={{
+                      __html: hljs.highlight(active.code, { language: "go" }).value,
+                    }}
+                  />
+                </pre>
+              )}
             </>
           ) : (
             <button
               type="button"
               className={styles.reopen}
               onClick={() => {
-                setTabs(pattern.files);
-                setActive(pattern.files[0]);
+                setTabs(files);
+                setActive(files[0]);
                 setTreeOpen(false);
               }}
             >
