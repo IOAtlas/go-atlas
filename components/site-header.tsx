@@ -2,7 +2,7 @@
 
 import { Menu } from "@base-ui/react/menu";
 import type { ReactNode } from "react";
-import { patternCategories, type ExampleTopic } from "@/lib/go-examples";
+import { patternCategories } from "@/lib/go-patterns";
 import {
   BoxIcon,
   BlocksIcon,
@@ -28,7 +28,8 @@ interface SiteHeaderProps {
   librariesActive: boolean;
   activeKind?: string;
   onOpenIndex: (kind: string) => void;
-  onOpenExample: (topic: ExampleTopic) => void;
+  activeCategory?: string;
+  onOpenPatterns: (category: string) => void;
   onOpenSearch: () => void;
   onToggleTheme: () => void;
 }
@@ -86,7 +87,8 @@ export function SiteHeader({
   librariesActive,
   activeKind,
   onOpenIndex,
-  onOpenExample,
+  activeCategory,
+  onOpenPatterns,
   onOpenSearch,
   onToggleTheme,
 }: SiteHeaderProps) {
@@ -126,7 +128,8 @@ export function SiteHeader({
               return {
                 label: category.title,
                 icon: <Icon className="size-[18px]" aria-hidden="true" />,
-                open: () => onOpenExample(category),
+                active: activeCategory === category.id,
+                open: () => onOpenPatterns(category.id),
               };
             })}
           />

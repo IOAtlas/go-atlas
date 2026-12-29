@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { BookOpenIcon, BlocksIcon, TerminalIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { patternCategories, recipes, type ExampleTopic } from "@/lib/go-examples";
+import { patternCategories } from "@/lib/go-patterns";
+import { recipes, type ExampleTopic } from "@/lib/go-examples";
 
 const reference = [
   { title: "Packages", summary: "Browse top-level Go packages", kind: "package" },
@@ -20,8 +21,10 @@ const topics = [
 
 export function HomeTopics({
   onOpenIndex,
+  onOpenPatterns,
   onOpenExample,
 }: {
+  onOpenPatterns: (category: string) => void;
   onOpenIndex: (kind: string) => void;
   onOpenExample: (topic: ExampleTopic) => void;
 }) {
@@ -44,6 +47,7 @@ export function HomeTopics({
               className="topic-link"
               onClick={() => {
                 if ("kind" in item) return onOpenIndex(item.kind);
+                if ("patterns" in item) return onOpenPatterns(item.id);
                 onOpenExample(item);
               }}
             >
@@ -62,8 +66,6 @@ export function HomeTopics({
 
 export function ExampleDialog({ topic, onClose }: { topic: ExampleTopic; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const examples = "examples" in topic ? topic.examples : [topic];
-  const [example, setExample] = useState(examples[0]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -87,28 +89,9 @@ export function ExampleDialog({ topic, onClose }: { topic: ExampleTopic; onClose
             <XIcon className="size-5" />
           </button>
         </header>
-        {"examples" in topic && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {examples.length === 1 ? (
-              <h3 className="font-semibold text-primary">{example.title}</h3>
-            ) : (
-              examples.map((item) => (
-                <button
-                  type="button"
-                  key={item.title}
-                  className="rounded-lg border px-3 py-1.5 text-sm aria-pressed:border-primary aria-pressed:text-primary"
-                  aria-pressed={item === example}
-                  onClick={() => setExample(item)}
-                >
-                  {item.title}
-                </button>
-              ))
-            )}
-          </div>
-        )}
-        <p>{example.description}</p>
+        <p>{topic.description}</p>
         <pre>
-          <code>{example.code}</code>
+          <code>{topic.code}</code>
         </pre>
       </article>
     </dialog>

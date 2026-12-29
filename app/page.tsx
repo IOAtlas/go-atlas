@@ -46,15 +46,17 @@ async function GoExplorerLoader({
   const requestedDoc = typeof params.doc === "string" ? params.doc : null;
   const initialMode: GoExplorerMode = requestedDoc
     ? "doc"
-    : rawView === "libraries"
-      ? "libraries"
-      : rawView === "index" ||
-          rawQuery.trim() ||
-          rawType !== "all" ||
-          rawKind !== "all" ||
-          requestedPage > 1
-        ? "index"
-        : "home";
+    : rawView === "patterns"
+      ? "patterns"
+      : rawView === "libraries"
+        ? "libraries"
+        : rawView === "index" ||
+            rawQuery.trim() ||
+            rawType !== "all" ||
+            rawKind !== "all" ||
+            requestedPage > 1
+          ? "index"
+          : "home";
   const [initial, index] = await Promise.all([
     queryGoEntries({
       q: rawQuery,
@@ -89,6 +91,8 @@ async function GoExplorerLoader({
     <GoExplorer
       initial={initial}
       initialMode={initialMode}
+      initialCategory={typeof params.category === "string" ? params.category : undefined}
+      initialPattern={typeof params.pattern === "string" ? params.pattern : undefined}
       initialQuery={rawQuery}
       initialType={rawType}
       initialKind={rawKind}

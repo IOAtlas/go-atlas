@@ -1300,38 +1300,38 @@ html:has(#nd-docs-layout) {
   font-size: inherit;
 }
 
-.go-doc .hljs-keyword {
+:is(.go-doc, .pattern-code) .hljs-keyword {
   color: var(--purple);
 }
 
-.go-doc .hljs-title,
-.go-doc .hljs-built_in {
+:is(.go-doc, .pattern-code) .hljs-title,
+:is(.go-doc, .pattern-code) .hljs-built_in {
   color: var(--blue);
 }
 
-.go-doc .hljs-type {
+:is(.go-doc, .pattern-code) .hljs-type {
   color: var(--go-cyan-bright);
 }
 
-.go-doc .hljs-string {
+:is(.go-doc, .pattern-code) .hljs-string {
   color: #86deb0;
 }
 
-.go-doc .hljs-number,
-.go-doc .hljs-literal {
+:is(.go-doc, .pattern-code) .hljs-number,
+:is(.go-doc, .pattern-code) .hljs-literal {
   color: var(--orange);
 }
 
-.go-doc .hljs-comment {
+:is(.go-doc, .pattern-code) .hljs-comment {
   color: var(--muted-foreground);
   font-style: italic;
 }
 
-.light .go-doc .hljs-type {
+.light :is(.go-doc, .pattern-code) .hljs-type {
   color: var(--go-cyan-deep);
 }
 
-.light .go-doc .hljs-string {
+.light :is(.go-doc, .pattern-code) .hljs-string {
   color: #167043;
 }
 

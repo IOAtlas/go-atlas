@@ -70,6 +70,8 @@ import type {
   GoLibrary,
   GoPageResponse,
 } from "@/lib/go-docs-types";
+import { PatternWorkspace } from "@/components/pattern-workspace";
+import { resolvePattern } from "@/lib/go-patterns";
 import type { ExampleTopic } from "@/lib/go-examples";
 import { HomeTopics, ExampleDialog } from "@/components/home-topics";
 
@@ -102,6 +104,8 @@ function getServerThemeSnapshot(): "dark" | "light" {
 interface GoExplorerProps {
   initial: GoEntriesResponse;
   initialMode: GoExplorerMode;
+  initialCategory?: string;
+  initialPattern?: string;
   initialQuery: string;
   initialType: string;
   initialKind: string;
@@ -253,6 +257,7 @@ function HomeView({
   onOpenSearch,
   onOpenEntry,
   onOpenIndex,
+  onOpenPatterns,
   onOpenExample,
 }: {
   data: GoEntriesResponse;
@@ -260,6 +265,7 @@ function HomeView({
   onOpenSearch: () => void;
   onOpenEntry: (entry: GoDocEntry) => void;
   onOpenIndex: (kind: string) => void;
+  onOpenPatterns: (category: string) => void;
   onOpenExample: (topic: ExampleTopic) => void;
 }) {
   const popular = featuredEntries.length > 0 ? featuredEntries : data.entries.slice(0, 6);
@@ -300,7 +306,11 @@ function HomeView({
         </div>
       </section>
 
-      <HomeTopics onOpenExample={onOpenExample} onOpenIndex={onOpenIndex} />
+      <HomeTopics
+        onOpenPatterns={onOpenPatterns}
+        onOpenExample={onOpenExample}
+        onOpenIndex={onOpenIndex}
+      />
     </>
   );
 }
@@ -861,6 +871,8 @@ function DocView({
 export function GoExplorer({
   initial,
   initialMode,
+  initialCategory,
+  initialPattern,
   initialQuery,
   initialType,
   initialKind,
@@ -870,6 +882,9 @@ export function GoExplorer({
   featuredEntries,
   libraries,
 }: GoExplorerProps) {
+  const [{ category, selected }, setPattern] = useState(() =>
+    resolvePattern(initialCategory, initialPattern),
+  );
   const [mode, setMode] = useState<GoExplorerMode>(initialMode);
   const [data, setData] = useState<GoEntriesResponse>(initial);
   const [query, setQuery] = useState(initialQuery);
@@ -919,7 +934,7 @@ export function GoExplorer({
     window.scrollTo({ top: 0, behavior: "auto" });
   }, []);
 
-  const openOverview = useCallback((view: "home" | "libraries") => {
+  const openOverview = useCallback((view: "home" | "libraries" | "patterns") => {
     setMode(view);
     setSelection(null);
     setPageData(null);
@@ -931,6 +946,11 @@ export function GoExplorer({
     setSearchOpen(false);
     window.scrollTo({ top: 0, behavior: "auto" });
   }, []);
+
+  const openPatterns = (categoryId: string) => {
+    setPattern(resolvePattern(categoryId));
+    openOverview("patterns");
+  };
 
   const openLibraries = useCallback(() => openOverview("libraries"), [openOverview]);
 
@@ -1086,9 +1106,15 @@ export function GoExplorer({
     url.searchParams.delete("type");
     url.searchParams.delete("kind");
     url.searchParams.delete("page");
+    url.searchParams.delete("category");
+    url.searchParams.delete("pattern");
 
     if (mode === "doc" && selection) {
       url.searchParams.set("doc", selection.path);
+    } else if (mode === "patterns") {
+      url.searchParams.set("view", "patterns");
+      url.searchParams.set("category", category.id);
+      url.searchParams.set("pattern", selected.id);
     } else if (mode === "libraries") {
       url.searchParams.set("view", "libraries");
       if (query.trim()) url.searchParams.set("q", query.trim());
@@ -1099,12 +1125,23 @@ export function GoExplorer({
       if (kindFilter !== "all") url.searchParams.set("kind", kindFilter);
       if (page > 1) url.searchParams.set("page", String(page));
     }
-    const route = { mode, selection, query, typeFilter, kindFilter, page };
+    const route = {
+      mode,
+      selection,
+      query,
+      typeFilter,
+      kindFilter,
+      page,
+      category: category.id,
+      pattern: selected.id,
+    };
     const previous: typeof route | undefined = window.history.state?.goAtlas;
     const destination = `${url.pathname}${url.search}`;
     if (
       previous &&
       (previous.mode !== mode ||
+        (mode === "patterns" &&
+          (previous.category !== category.id || previous.pattern !== selected.id)) ||
         previous.selection?.path !== selection?.path ||
         previous.kindFilter !== kindFilter ||
         previous.typeFilter !== typeFilter ||
@@ -1114,7 +1151,7 @@ export function GoExplorer({
     } else {
       window.history.replaceState({ goAtlas: route }, "", destination);
     }
-  }, [mode, selection, query, typeFilter, kindFilter, page]);
+  }, [mode, selection, query, typeFilter, kindFilter, page, category.id, selected.id]);
 
   useEffect(() => {
     function restoreRoute(event: PopStateEvent) {
@@ -1122,6 +1159,7 @@ export function GoExplorer({
       if (!route) return;
       setSearchOpen(false);
       setMode(route.mode);
+      setPattern(resolvePattern(route.category, route.pattern));
       setSelection(route.selection);
       setQuery(route.query);
       setTypeFilter(route.typeFilter);
@@ -1273,7 +1311,8 @@ export function GoExplorer({
   return (
     <>
       <SiteHeader
-        onOpenExample={setExampleTopic}
+        activeCategory={mode === "patterns" ? category.id : undefined}
+        onOpenPatterns={openPatterns}
         release={data.meta.release}
         theme={theme}
         onHome={() => openOverview("home")}
@@ -1286,8 +1325,15 @@ export function GoExplorer({
       />
 
       <MainContainer className="site-main">
-        {mode === "home" ? (
+        {mode === "patterns" ? (
+          <PatternWorkspace
+            category={category}
+            selected={selected}
+            onSelect={(id) => setPattern(resolvePattern(category.id, id))}
+          />
+        ) : mode === "home" ? (
           <HomeView
+            onOpenPatterns={openPatterns}
             onOpenExample={setExampleTopic}
             data={data}
             featuredEntries={featuredEntries}
@@ -1336,6 +1382,7 @@ export function GoExplorer({
           />
         ) : (
           <HomeView
+            onOpenPatterns={openPatterns}
             onOpenExample={setExampleTopic}
             data={data}
             featuredEntries={featuredEntries}
@@ -1346,15 +1393,17 @@ export function GoExplorer({
         )}
       </MainContainer>
 
-      <footer className="frame site-footer">
-        <span>
-          Go Atlas
-          {data.meta.release !== "unavailable" ? ` · go${data.meta.release}` : ""}
-        </span>
-        <a href="https://go.dev/doc/" target="_blank" rel="noreferrer">
-          Go official documentation ↗
-        </a>
-      </footer>
+      {mode !== "patterns" && (
+        <footer className="frame site-footer">
+          <span>
+            Go Atlas
+            {data.meta.release !== "unavailable" ? ` · go${data.meta.release}` : ""}
+          </span>
+          <a href="https://go.dev/doc/" target="_blank" rel="noreferrer">
+            Go official documentation ↗
+          </a>
+        </footer>
+      )}
 
       {exampleTopic && <ExampleDialog topic={exampleTopic} onClose={() => setExampleTopic(null)} />}
       {searchOpen ? (

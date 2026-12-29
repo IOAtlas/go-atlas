@@ -1,6 +1,6 @@
 export type GoEntryKind = "package" | "type" | "func" | "method" | "constant" | "variable";
 
-export type GoExplorerMode = "home" | "libraries" | "index" | "doc";
+export type GoExplorerMode = "home" | "patterns" | "libraries" | "index" | "doc";
 
 export interface GoDocEntry {
   name: string;
